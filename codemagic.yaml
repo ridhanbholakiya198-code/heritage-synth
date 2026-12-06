@@ -1,0 +1,32 @@
+workflows:
+  android-debug:
+    name: Heritage Synth Android APK
+    instance_type: linux_x2
+    max_build_duration: 30
+    environment:
+      node: 20
+      java: 21
+    scripts:
+      - name: Install dependencies and build web app
+        script: |
+          npm ci || npm install
+          npm run build
+      - name: Add Android platform and sync Capacitor
+        script: |
+          npx cap add android
+          python3 -c '
+          p = "android/app/src/main/AndroidManifest.xml"
+          txt = open(p).read()
+          perm = "<uses-permission android:name=\"android.permission.CAMERA\" />\n    <uses-feature android:name=\"android.hardware.camera\" android:required=\"false\" />\n    "
+          if "android.permission.CAMERA" not in txt:
+              txt = txt.replace("<application", perm + "<application", 1)
+              open(p, "w").write(txt)
+          '
+          npx cap sync android
+      - name: Build Debug APK
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+    artifacts:
+      - android/app/build/outputs/apk/debug/*.apk
