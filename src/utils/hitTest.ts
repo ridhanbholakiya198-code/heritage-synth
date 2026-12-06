@@ -1,6 +1,6 @@
 import type { PlayableZone } from '../types';
 
-/** Returns the smallest zone containing the point (so inner zones win over the drum rim around them). */
+/** Exact hit first (smallest area wins), then nearest zone within 6% padding so mobile taps stay reliable. */
 export function zoneAt(zones: PlayableZone[], px: number, py: number): PlayableZone | null {
   let best: PlayableZone | null = null;
   let bestArea = Infinity;
@@ -17,5 +17,19 @@ export function zoneAt(zones: PlayableZone[], px: number, py: number): PlayableZ
       bestArea = area;
     }
   }
-  return best;
+  if (best) return best;
+
+  const PAD = 6;
+  let nearest: PlayableZone | null = null;
+  let nearestDist = Infinity;
+  for (const z of zones) {
+    const cx = Math.max(z.x, Math.min(px, z.x + z.width));
+    const cy = Math.max(z.y, Math.min(py, z.y + z.height));
+    const d = Math.hypot(px - cx, py - cy);
+    if (d <= PAD && d < nearestDist) {
+      nearest = z;
+      nearestDist = d;
+    }
+  }
+  return nearest;
 }

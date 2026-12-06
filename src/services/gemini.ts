@@ -1,4 +1,5 @@
 import { clamp } from '../audio/dsp';
+import { defaultRhythmsFor } from '../data/rhythms';
 import type {
   AcousticParams,
   EngineType,
@@ -6,6 +7,7 @@ import type {
   InstrumentAnalysis,
   PercussionProfile,
   PlayableZone,
+  RhythmPattern,
   StrikeType,
 } from '../types';
 
@@ -34,29 +36,19 @@ const STRIKES: StrikeType[] = [
   'metallic',
 ];
 
-/* ───────────────────────────── prompt & schema ───────────────────────────── */
-
 const PROMPT = `You are an expert ethnomusicologist, organologist and audio-synthesis designer.
 The image may show a real musical instrument, or a museum painting, sculpture, ancient carving or illustration that contains one.
 Identify the most prominent instrument and answer ONLY with JSON that matches the response schema.
 
 Rules
 - If no playable musical instrument is visible, set isInstrument=false, explain briefly in "note", and fill the other fields with neutral defaults.
-- engineType: "plucked_string" (lutes, harps, zithers, guitars), "bowed_string" (sarangi, violin, erhu, esraj), "wind" (flutes, reeds, harmonium, organs) or "percussion" (drums, bells, gongs, xylophones, idiophones). Choose the closest sound model.
-- acousticParams, all tuned to THIS instrument's real-world timbre:
-  baseFrequency = tonic in Hz in its usual playing register (40-1000).
-  scaleName + scaleSemitones = the most typical raga / scale / tuning for the instrument as ascending semitone offsets within ONE octave (first value 0, 5-12 values).
-  resonanceQ 0.5-12 (body resonance sharpness), decay in seconds (plucked 1.5-7, percussion 0.3-3, bowed/wind 0.5-3),
-  brightness 0-1, harmonicRichness 0-1, sympathetic 0-1 (only if the instrument really has sympathetic strings, else 0),
-  buzz 0-1 (jawari-style buzzing bridge, else 0), glide 0.02-0.25 s (portamento time), vibratoDepth 0-30 cents,
-  pitchDrop 0-0.6 (pitch fall after a drum strike), bassFrequency in Hz for paired drums such as the tabla bayan (otherwise 0),
-  percussionProfile: "harmonic" (tuned drums like tabla), "membrane" (ordinary drums) or "metallic" (bells, gongs, ghatam).
-- playableZones: 4 to 16 touch targets placed exactly over the PLAYABLE parts as they appear in THIS image (strings or frets, finger holes, drum heads, keys).
-  x, y, width, height are PERCENT (0-100) of the whole image; x,y is the top-left corner. Zones must lie on the real instrument, not on empty background.
-  degree = integer scale degree (0 = tonic, higher = higher pitch, 7 or more continues into the next octave) so pitch rises logically along the instrument's physical layout.
-  label = short note or bol name (Sa, Re, Ga... or Na, Tin, Ge...). shape = "ellipse" for round drum heads, otherwise "rect".
-  For percussion set strike: tabla dayan "dayan_open" (centre), "dayan_rim" (rim), "dayan_damp" (middle damped); bayan "bayan_open" (bass) or "bayan_slap"; other drums "membrane"; bells and gongs "metallic".
-  For non-percussion zones set strike to "none". Put a smaller concentric zone after the larger zone that surrounds it.
+- engineType: "plucked_string" (lutes, harps, zithers, guitars), "bowed_string" (sarangi, violin, erhu, esraj), "wind" (flutes, reeds, harmonium, organs) or "percussion" (drums, bells, gongs, xylophones, idiophones).
+- acousticParams: tuned to THIS instrument's real-world timbre (baseFrequency 40-1000, scaleName + scaleSemitones 5-12 values starting with 0, resonanceQ 0.5-12, decay 0.3-7, brightness 0-1, harmonicRichness 0-1, sympathetic 0-1, buzz 0-1, glide 0.02-0.25, vibratoDepth 0-30, pitchDrop 0-0.6, bassFrequency, percussionProfile).
+- playableZones: 5 to 12 generous touch targets placed directly over the PLAYABLE parts as they appear in THIS image (strings/frets, holes, drum heads, keys). Keep each zone at least 10% wide and 14% tall so fingers can tap it easily.
+  x, y, width, height are PERCENT (0-100) of the whole image; x,y is top-left.
+  degree = integer scale degree (0 = tonic, rising logically). label = short note or bol name. shape = "ellipse" for round drum heads, else "rect".
+  For percussion set strike; for non-percussion set strike to "none".
+- rhythms: provide 2 iconic, authentic traditional rhythms or melody patterns specifically for THIS instrument and its musical culture. Each has name, style, bpm (60-160), and 6-16 steps ({ degree, beats } where degree matches playableZones and beats is 0.5, 1, 1.5, or 2).
 - note: exactly two short sentences covering history and acoustics.
 - era: "Ancient", "Classical" or "Modern".`;
 
@@ -90,15 +82,7 @@ const RESPONSE_SCHEMA = {
         bassFrequency: num(),
         percussionProfile: str({ enum: ['harmonic', 'membrane', 'metallic'] }),
       },
-      required: [
-        'baseFrequency',
-        'scaleName',
-        'scaleSemitones',
-        'resonanceQ',
-        'decay',
-        'brightness',
-        'harmonicRichness',
-      ],
+      required: ['baseFrequency', 'scaleName', 'scaleSemitones', 'resonanceQ', 'decay', 'brightness', 'harmonicRichness'],
     },
     playableZones: {
       type: 'ARRAY',
@@ -117,11 +101,32 @@ const RESPONSE_SCHEMA = {
         required: ['label', 'degree', 'x', 'y', 'width', 'height'],
       },
     },
+    rhythms: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          name: str(),
+          style: str(),
+          bpm: num('INTEGER'),
+          steps: {
+            type: 'ARRAY',
+            items: {
+              type: 'OBJECT',
+              properties: {
+                degree: num('INTEGER'),
+                beats: num(),
+              },
+              required: ['degree', 'beats'],
+            },
+          },
+        },
+        required: ['name', 'style', 'bpm', 'steps'],
+      },
+    },
   },
   required: ['isInstrument', 'instrumentName', 'origin', 'era', 'note', 'engineType', 'acousticParams', 'playableZones'],
 };
-
-/* ───────────────────────────── request ───────────────────────────── */
 
 export interface AnalyzeRequest {
   apiKey: string;
@@ -150,7 +155,6 @@ export async function analyzeInstrument(req: AnalyzeRequest): Promise<Instrument
     },
   };
 
-  // 60-second ceiling, still cancellable by the caller
   const ctrl = new AbortController();
   const timer = window.setTimeout(() => ctrl.abort(), 60000);
   req.signal?.addEventListener('abort', () => ctrl.abort());
@@ -163,7 +167,7 @@ export async function analyzeInstrument(req: AnalyzeRequest): Promise<Instrument
       body: JSON.stringify(body),
       signal: ctrl.signal,
     });
-  } catch (e) {
+  } catch {
     if (req.signal?.aborted) throw new GeminiError('Cancelled.', 'other');
     throw new GeminiError(
       ctrl.signal.aborted
@@ -200,9 +204,7 @@ export async function analyzeInstrument(req: AnalyzeRequest): Promise<Instrument
     .map((p: { text?: string }) => p.text ?? '')
     .join('')
     .trim();
-  if (!text) {
-    throw new GeminiError('Gemini returned an empty answer. Try a clearer photo.', 'bad_response');
-  }
+  if (!text) throw new GeminiError('Gemini returned an empty answer. Try a clearer photo.', 'bad_response');
   let raw: unknown;
   try {
     raw = JSON.parse(text.replace(/^```(?:json)?/i, '').replace(/```$/, '').trim());
@@ -212,10 +214,7 @@ export async function analyzeInstrument(req: AnalyzeRequest): Promise<Instrument
   return normalizeAnalysis(raw);
 }
 
-/* ───────────────────────────── normalisation ───────────────────────────── */
-
 type Rec = Record<string, unknown>;
-
 const num_ = (v: unknown, d: number, lo: number, hi: number): number => {
   const n = typeof v === 'number' ? v : parseFloat(String(v));
   return Number.isFinite(n) ? clamp(n, lo, hi) : d;
@@ -230,7 +229,6 @@ const ENGINE_DEFAULTS: Record<EngineType, Partial<AcousticParams>> = {
 
 export function normalizeAnalysis(raw: unknown): InstrumentAnalysis {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Rec;
-
   if (r.isInstrument === false) {
     throw new GeminiError(
       typeof r.note === 'string' && r.note
@@ -239,16 +237,12 @@ export function normalizeAnalysis(raw: unknown): InstrumentAnalysis {
       'not_instrument',
     );
   }
-
   const engineType: EngineType = ENGINES.includes(r.engineType as EngineType) ? (r.engineType as EngineType) : 'plucked_string';
   const era: Era = (['Ancient', 'Classical', 'Modern'] as Era[]).includes(r.era as Era) ? (r.era as Era) : 'Classical';
-
   const ap = (r.acousticParams && typeof r.acousticParams === 'object' ? r.acousticParams : {}) as Rec;
   const def = ENGINE_DEFAULTS[engineType];
   let scale = Array.isArray(ap.scaleSemitones)
-    ? (ap.scaleSemitones as unknown[])
-        .map((n) => Math.round(Number(n)))
-        .filter((n) => Number.isFinite(n) && n >= 0 && n < 12)
+    ? (ap.scaleSemitones as unknown[]).map((n) => Math.round(Number(n))).filter((n) => Number.isFinite(n) && n >= 0 && n < 12)
     : [];
   scale = Array.from(new Set(scale)).sort((a, b) => a - b);
   if (scale.length < 2 || scale[0] !== 0) scale = [0, 2, 4, 5, 7, 9, 11];
@@ -279,6 +273,8 @@ export function normalizeAnalysis(raw: unknown): InstrumentAnalysis {
   let zones = normalizeZones(r.playableZones, engineType, profile);
   if (zones.length < 2) zones = fallbackZones(engineType, profile);
 
+  const rhythms = normalizeRhythms(r.rhythms, engineType);
+
   return {
     instrumentName: typeof r.instrumentName === 'string' && r.instrumentName ? r.instrumentName : 'Unknown instrument',
     origin: typeof r.origin === 'string' && r.origin ? r.origin : 'Unknown origin',
@@ -287,7 +283,32 @@ export function normalizeAnalysis(raw: unknown): InstrumentAnalysis {
     engineType,
     acousticParams,
     playableZones: zones,
+    rhythms,
   };
+}
+
+function normalizeRhythms(raw: unknown, engine: EngineType): RhythmPattern[] {
+  if (!Array.isArray(raw)) return defaultRhythmsFor(engine);
+  const parsed = raw
+    .filter((x): x is Rec => !!x && typeof x === 'object')
+    .map((x) => {
+      const steps = Array.isArray(x.steps)
+        ? x.steps
+            .filter((s): s is Rec => !!s && typeof s === 'object')
+            .map((s) => ({
+              degree: Math.max(0, Math.round(Number(s.degree) || 0)),
+              beats: clamp(Number(s.beats) || 1, 0.25, 4),
+            }))
+        : [];
+      return {
+        name: typeof x.name === 'string' && x.name ? x.name : 'AI Rhythm',
+        style: typeof x.style === 'string' && x.style ? x.style : 'Traditional',
+        bpm: clamp(Math.round(Number(x.bpm) || 100), 50, 180),
+        steps: steps.slice(0, 32),
+      };
+    })
+    .filter((p) => p.steps.length >= 3);
+  return parsed.length > 0 ? parsed : defaultRhythmsFor(engine);
 }
 
 function normalizeZones(raw: unknown, engine: EngineType, profile: PercussionProfile): PlayableZone[] {
@@ -306,15 +327,16 @@ function normalizeZones(raw: unknown, engine: EngineType, profile: PercussionPro
     }))
     .filter((z) => [z.x, z.y, z.width, z.height].every(Number.isFinite) && z.width > 0 && z.height > 0);
 
-  // some answers use 0–1 fractions instead of percent
   const maxExtent = Math.max(0, ...items.map((z) => Math.max(z.x + z.width, z.y + z.height)));
   if (maxExtent > 0 && maxExtent <= 1.5) {
     items = items.map((z) => ({ ...z, x: z.x * 100, y: z.y * 100, width: z.width * 100, height: z.height * 100 }));
   }
 
+  const minW = 9;
+  const minH = 12;
   return items.slice(0, 20).map((z, i) => {
-    const x = clamp(z.x, 0, 97);
-    const y = clamp(z.y, 0, 97);
+    const x = clamp(z.x, 0, 100 - minW);
+    const y = clamp(z.y, 0, 100 - minH);
     const strike = engine === 'percussion' ? (z.strike ?? (profile === 'metallic' ? 'metallic' : 'membrane')) : undefined;
     return {
       id: `z${i}`,
@@ -322,15 +344,14 @@ function normalizeZones(raw: unknown, engine: EngineType, profile: PercussionPro
       degree: Number.isFinite(z.degree) ? z.degree : i,
       x,
       y,
-      width: clamp(z.width, 3, 100 - x),
-      height: clamp(z.height, 3, 100 - y),
+      width: clamp(z.width, minW, 100 - x),
+      height: clamp(z.height, minH, 100 - y),
       shape: z.shape,
       strike,
     };
   });
 }
 
-/** Used only if the model returns no usable zones: a sensible generic layout. */
 export function fallbackZones(engine: EngineType, profile: PercussionProfile): PlayableZone[] {
   const mk = (i: number, x: number, y: number, w: number, h: number, shape: 'rect' | 'ellipse' = 'rect'): PlayableZone => ({
     id: `z${i}`,
@@ -344,15 +365,15 @@ export function fallbackZones(engine: EngineType, profile: PercussionProfile): P
   });
   switch (engine) {
     case 'bowed_string':
-      return Array.from({ length: 8 }, (_, i) => mk(i, 35, 12 + i * 9, 30, 9));
+      return Array.from({ length: 8 }, (_, i) => mk(i, 35, 12 + i * 9, 30, 12));
     case 'wind':
       return Array.from({ length: 8 }, (_, i) => mk(7 - i, 8 + i * 11, 38, 11, 24));
     case 'percussion':
       return [
-        { ...mk(0, 15, 15, 70, 70, 'ellipse'), label: 'Rim', strike: profile === 'metallic' ? 'metallic' : 'membrane' },
-        { ...mk(1, 32, 32, 36, 36, 'ellipse'), label: 'Centre', strike: profile === 'metallic' ? 'metallic' : 'membrane' },
+        { ...mk(0, 15, 22, 32, 56, 'ellipse'), label: 'Bass', strike: profile === 'metallic' ? 'metallic' : 'membrane' },
+        { ...mk(1, 53, 22, 32, 56, 'ellipse'), label: 'Treble', strike: profile === 'metallic' ? 'metallic' : 'membrane' },
       ];
     default:
-      return Array.from({ length: 8 }, (_, i) => mk(i, 10 + i * 10.5, 25, 10.5, 50));
+      return Array.from({ length: 8 }, (_, i) => mk(i, 8 + i * 10.5, 32, 10.5, 36));
   }
 }

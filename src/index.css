@@ -162,3 +162,16 @@ select {
   background: #d4af37;
   border: 1px solid #12100e;
 }
+
+.zone-guide {
+  border: 2px solid #f6dc82 !important;
+  background: rgba(212, 175, 55, 0.28) !important;
+  box-shadow:
+    0 0 22px rgba(246, 220, 130, 0.9),
+    inset 0 0 14px rgba(246, 220, 130, 0.55);
+  animation: guide-pulse 0.85s ease-in-out infinite;
+}
+@keyframes guide-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.04); }
+}

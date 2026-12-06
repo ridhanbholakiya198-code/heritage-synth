@@ -1,11 +1,19 @@
 import { SCALE_PRESETS } from '../data/scales';
+import type { RhythmPattern } from '../types';
 import { NewPhotoIcon, ResetIcon, SustainIcon } from './Icons';
+
+export type PlayMode = 'manual' | 'guide' | 'auto';
 
 interface Props {
   scaleId: string;
   defaultScaleName: string;
   reverb: number;
   sustain: boolean;
+  mode: PlayMode;
+  rhythms: RhythmPattern[];
+  rhythmIdx: number;
+  onMode: (m: PlayMode) => void;
+  onRhythm: (idx: number) => void;
   onScale: (id: string) => void;
   onReverb: (v: number) => void;
   onSustain: (on: boolean) => void;
@@ -16,10 +24,40 @@ interface Props {
 const btn =
   'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-gold/30 bg-ebony-800 text-gold active:scale-95 active:bg-ebony-600';
 
-/** Performance bar: scale / raga, reverb, sustain, reset and new-photo. */
 export function BottomBar(p: Props) {
   return (
-    <div className="safe-bottom border-t border-gold/20 bg-ebony-900/95 px-3 pb-2 pt-3">
+    <div className="safe-bottom border-t border-gold/20 bg-ebony-900/95 px-3 pb-2 pt-2.5">
+      <div className="mb-2 flex items-center gap-2">
+        <div className="flex rounded-xl border border-gold/30 bg-ebony-800 p-0.5 font-ui text-xs">
+          {(['manual', 'guide', 'auto'] as PlayMode[]).map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => p.onMode(m)}
+              className={`rounded-lg px-2.5 py-1.5 capitalize transition ${
+                p.mode === m ? 'bg-gold font-semibold text-ebony' : 'text-ivory/75'
+              }`}
+            >
+              {m === 'guide' ? 'Tap Glow' : m === 'auto' ? 'Auto' : 'Manual'}
+            </button>
+          ))}
+        </div>
+        {p.mode !== 'manual' && (
+          <select
+            aria-label="AI Rhythm"
+            value={p.rhythmIdx}
+            onChange={(e) => p.onRhythm(Number(e.target.value))}
+            className="h-9 min-w-0 flex-1 truncate rounded-xl border border-gold/30 bg-ebony-800 px-2.5 font-ui text-xs text-gold-soft focus:border-gold focus:outline-none"
+          >
+            {p.rhythms.map((r, i) => (
+              <option key={i} value={i}>
+                {r.name} · {r.bpm} BPM
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
       <div className="flex items-center gap-2">
         <label className="min-w-0 flex-1">
           <span className="sr-only">Scale or raga</span>
@@ -52,7 +90,7 @@ export function BottomBar(p: Props) {
           <NewPhotoIcon />
         </button>
       </div>
-      <label className="mt-3 flex items-center gap-3">
+      <label className="mt-2.5 flex items-center gap-3">
         <span className="w-14 shrink-0 font-display text-xs uppercase tracking-[0.18em] text-brass">Reverb</span>
         <input
           type="range"

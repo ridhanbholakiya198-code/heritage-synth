@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AudioEngineManager } from '../audio/AudioEngineManager';
+import { getInstrumentRhythms, resolveZoneForDegree } from '../data/rhythms';
 import { SCALE_PRESETS } from '../data/scales';
-import type { Instrument } from '../types';
-import { BottomBar } from './BottomBar';
+import type { Instrument, PlayableZone } from '../types';
+import { BottomBar, type PlayMode } from './BottomBar';
 import { BackIcon, InfoIcon } from './Icons';
 import { InstrumentStage } from './InstrumentStage';
 import { WaveformStrip } from './WaveformStrip';
@@ -20,13 +21,20 @@ export function PlayScreen({ instrument, manager, onBack }: Props) {
   const [reverb, setReverb] = useState(DEFAULT_REVERB);
   const [sustain, setSustain] = useState(false);
   const [infoOpen, setInfoOpen] = useState(true);
+  const [mode, setMode] = useState<PlayMode>('manual');
+  const [rhythmIdx, setRhythmIdx] = useState(0);
+  const [stepIdx, setStepIdx] = useState(0);
+  const [autoActiveIds, setAutoActiveIds] = useState<Set<string>>(new Set());
+  const timerRef = useRef<number | null>(null);
+
+  const rhythms = useMemo(() => getInstrumentRhythms(instrument), [instrument]);
+  const activeRhythm = rhythms[rhythmIdx] ?? rhythms[0];
 
   const scale =
     scaleId === 'default'
       ? instrument.acousticParams.scaleSemitones
       : (SCALE_PRESETS.find((s) => s.id === scaleId)?.semitones ?? instrument.acousticParams.scaleSemitones);
 
-  // load the instrument first, then re-apply the user's controls (effects run in order)
   useEffect(() => {
     manager.loadInstrument(instrument);
   }, [manager, instrument]);
@@ -36,10 +44,68 @@ export function PlayScreen({ instrument, manager, onBack }: Props) {
   useEffect(() => manager.setReverb(reverb), [manager, reverb]);
   useEffect(() => manager.setSustain(sustain), [manager, sustain]);
 
+  useEffect(() => {
+    setStepIdx(0);
+  }, [mode, rhythmIdx, instrument]);
+
+  const guideZoneId = useMemo(() => {
+    if (mode !== 'guide' || !activeRhythm?.steps.length) return null;
+    const step = activeRhythm.steps[stepIdx % activeRhythm.steps.length];
+    return resolveZoneForDegree(instrument.playableZones, step.degree)?.id ?? null;
+  }, [mode, activeRhythm, stepIdx, instrument.playableZones]);
+
+  useEffect(() => {
+    if (mode !== 'auto' || !activeRhythm?.steps.length) {
+      setAutoActiveIds(new Set());
+      return;
+    }
+    let cancelled = false;
+    let idx = 0;
+    let activeNote: ReturnType<AudioEngineManager['noteOn']> = null;
+
+    const tickStep = () => {
+      if (cancelled) return;
+      if (activeNote) {
+        manager.noteOff(activeNote);
+        activeNote = null;
+      }
+      const step = activeRhythm.steps[idx % activeRhythm.steps.length];
+      const zone = resolveZoneForDegree(instrument.playableZones, step.degree);
+      const ms = Math.max(140, (step.beats * 60000) / activeRhythm.bpm);
+
+      if (zone) {
+        void manager.resume();
+        activeNote = manager.noteOn(zone, 0.5, 0.5, 0.82);
+        setAutoActiveIds(new Set([zone.id]));
+        window.setTimeout(() => {
+          if (!cancelled) setAutoActiveIds(new Set());
+        }, Math.min(ms * 0.7, 260));
+      }
+      idx = (idx + 1) % activeRhythm.steps.length;
+      timerRef.current = window.setTimeout(tickStep, ms);
+    };
+
+    tickStep();
+    return () => {
+      cancelled = true;
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      if (activeNote) manager.noteOff(activeNote);
+      setAutoActiveIds(new Set());
+    };
+  }, [mode, activeRhythm, instrument.playableZones, manager]);
+
+  const handleZoneHit = (zone: PlayableZone) => {
+    if (mode !== 'guide' || !activeRhythm?.steps.length) return;
+    if (!guideZoneId || zone.id === guideZoneId) {
+      setStepIdx((i) => (i + 1) % activeRhythm.steps.length);
+    }
+  };
+
   const reset = () => {
     setScaleId('default');
     setReverb(DEFAULT_REVERB);
     setSustain(false);
+    setMode('manual');
   };
 
   return (
@@ -80,6 +146,9 @@ export function PlayScreen({ instrument, manager, onBack }: Props) {
           manager={manager}
           scale={scale}
           usingDefaultScale={scaleId === 'default'}
+          guideZoneId={guideZoneId}
+          autoActiveIds={autoActiveIds}
+          onZoneHit={handleZoneHit}
           onFirstTouch={() => setInfoOpen(false)}
         />
         {infoOpen && (
@@ -87,7 +156,7 @@ export function PlayScreen({ instrument, manager, onBack }: Props) {
             <p className="font-display text-base text-gold-soft">{instrument.instrumentName}</p>
             <p className="mt-1 font-ui text-sm leading-relaxed text-ivory/90">{instrument.note}</p>
             <p className="mt-2 font-ui text-xs text-brass">
-              Tap, pluck or slide on the glowing zones. Use several fingers for chords.
+              Tap, pluck or slide on the glowing zones. Switch between Manual, Tap Glow &amp; Auto below.
             </p>
           </div>
         )}
@@ -98,6 +167,14 @@ export function PlayScreen({ instrument, manager, onBack }: Props) {
         defaultScaleName={instrument.acousticParams.scaleName}
         reverb={reverb}
         sustain={sustain}
+        mode={mode}
+        rhythms={rhythms}
+        rhythmIdx={rhythmIdx}
+        onMode={(m) => {
+          setInfoOpen(false);
+          setMode(m);
+        }}
+        onRhythm={setRhythmIdx}
         onScale={setScaleId}
         onReverb={setReverb}
         onSustain={setSustain}

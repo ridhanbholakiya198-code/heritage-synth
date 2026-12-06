@@ -11,6 +11,9 @@ interface Props {
   manager: AudioEngineManager;
   scale: number[];
   usingDefaultScale: boolean;
+  guideZoneId?: string | null;
+  autoActiveIds?: Set<string>;
+  onZoneHit?: (zone: PlayableZone) => void;
   onFirstTouch?: () => void;
 }
 
@@ -20,11 +23,16 @@ interface Ripple {
   y: number;
 }
 
-/**
- * The playable surface. Pointer events + setPointerCapture give true multi-touch
- * (chords, fast tabla bols) and `touch-action: none` stops scroll / zoom interference.
- */
-export function InstrumentStage({ instrument, manager, scale, usingDefaultScale, onFirstTouch }: Props) {
+export function InstrumentStage({
+  instrument,
+  manager,
+  scale,
+  usingDefaultScale,
+  guideZoneId,
+  autoActiveIds,
+  onZoneHit,
+  onFirstTouch,
+}: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const notes = useRef(new Map<number, ActiveNote>());
   const [activeIds, setActiveIds] = useState<Set<string>>(new Set());
@@ -36,7 +44,6 @@ export function InstrumentStage({ instrument, manager, scale, usingDefaultScale,
     setActiveIds(new Set(Array.from(notes.current.values()).map((n) => n.zone.id)));
   }, []);
 
-  // release everything when the instrument changes / the screen closes
   useEffect(() => {
     const map = notes.current;
     return () => {
@@ -66,7 +73,7 @@ export function InstrumentStage({ instrument, manager, scale, usingDefaultScale,
     try {
       ref.current?.setPointerCapture(e.pointerId);
     } catch {
-      /* pointer may already be gone */
+      /* ignore */
     }
     const { px, py } = locate(e);
     const z = zoneAt(instrument.playableZones, px, py);
@@ -74,6 +81,7 @@ export function InstrumentStage({ instrument, manager, scale, usingDefaultScale,
     setRipples((r) => [...r, { key, x: px, y: py }]);
     window.setTimeout(() => setRipples((r) => r.filter((x) => x.key !== key)), 700);
     if (!z) return;
+    onZoneHit?.(z);
     const { nx, ny } = local(z, px, py);
     const note = manager.noteOn(z, nx, ny, velocityOf(e));
     if (note) {
@@ -88,7 +96,7 @@ export function InstrumentStage({ instrument, manager, scale, usingDefaultScale,
     if (!note) return;
     const { px, py } = locate(e);
     const z = zoneAt(instrument.playableZones, px, py);
-    if (!z) return; // keep the current note while the finger crosses a gap
+    if (!z) return;
     const { nx, ny } = local(z, px, py);
     const before = note.zone.id;
     const next = manager.noteMove(note, z, nx, ny);
@@ -141,17 +149,17 @@ export function InstrumentStage({ instrument, manager, scale, usingDefaultScale,
           </div>
         ) : null}
 
-        {/* darken photos slightly so the gold overlay stays legible */}
         {instrument.imageUrl && <div className="pointer-events-none absolute inset-0 bg-black/15" />}
 
         {instrument.playableZones.map((z) => {
-          const active = activeIds.has(z.id);
+          const active = activeIds.has(z.id) || (autoActiveIds?.has(z.id) ?? false);
+          const guided = guideZoneId === z.id && !active;
           const label = zoneLabel(z, scale, usingDefaultScale);
           return (
             <div
               key={z.id}
               className={`zone pointer-events-none absolute flex items-end justify-center ${
-                active ? 'zone-active' : touched ? '' : 'zone-hint'
+                active ? 'zone-active' : guided ? 'zone-guide' : touched ? '' : 'zone-hint'
               }`}
               style={{
                 left: `${z.x}%`,
