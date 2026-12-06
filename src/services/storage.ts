@@ -1,6 +1,6 @@
 import { Preferences } from '@capacitor/preferences';
 
-export const DEFAULT_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_MODEL = 'gemini-3.6-flash';
 
 export interface AppSettings {
   apiKey: string;
