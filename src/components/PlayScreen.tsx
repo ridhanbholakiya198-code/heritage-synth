@@ -42,10 +42,9 @@ export function PlayScreen({ instrument: original, manager, onBack }: Props) {
   heldZoneRef.current = heldZone;
   const blowVoiceRef = useRef<ReturnType<AudioEngineManager['noteOn']> | null>(null);
   const micRef = useRef<MicBlowController | null>(null);
+  const instrument = useMemo(() => withGeometry(original, geometry), [original, geometry]);
   const isWind = instrument.engineType === 'wind';
   const needsFinger = instrument.acousticParams.soundModel !== 'conch' && instrument.playableZones.length > 2;
-
-  const instrument = useMemo(() => withGeometry(original, geometry), [original, geometry]);
   const rhythms = useMemo(() => getInstrumentRhythms(instrument), [instrument]);
   const activeRhythm = rhythms[rhythmIdx] ?? rhythms[0];
   const canFit = original.source === 'photo';
