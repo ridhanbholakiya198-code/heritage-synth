@@ -1,4 +1,5 @@
 import type {
+  SoundModel,
   DrumHead,
   EngineType,
   Frame,
@@ -229,7 +230,8 @@ export function compileGeometry(g: Geometry, o: CompileOptions): PlayableZone[] 
 const cl = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** Sensible starting geometry when the photo analysis gives nothing usable. */
-export function defaultGeometry(engine: EngineType, profile: PercussionProfile = 'membrane'): Geometry {
+export function defaultGeometry(engine: EngineType, profile: PercussionProfile = 'membrane', model: SoundModel = 'generic'): Geometry {
+  if (model === 'conch') return { kind: 'holes', radius: 20, holes: [{ id: 'shell', x: 50, y: 50 }] };
   switch (engine) {
     case 'bowed_string':
       return {
@@ -291,7 +293,7 @@ export function sanitizeGeometry(g: Geometry): Geometry {
   }
   return {
     kind: 'holes',
-    radius: cl(g.radius, 2, 14),
+    radius: cl(g.radius, 2, 30),
     holes: g.holes.slice(0, 12).map((h, i) => ({ id: h.id || `hole-${i}`, x: cl(h.x, 0, 100), y: cl(h.y, 0, 100) })),
   };
 }
@@ -300,7 +302,7 @@ export function geometryIsUsable(g: Geometry | null | undefined): g is Geometry 
   if (!g) return false;
   if (g.kind === 'strings') return polyArea(g.quad) > 60;
   if (g.kind === 'drums') return g.heads.length > 0;
-  return g.holes.length >= 2;
+  return g.holes.length >= 1;
 }
 
 export function zonesFor(analysis: InstrumentAnalysis, aspect: number, scale?: number[]): PlayableZone[] {

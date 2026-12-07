@@ -154,8 +154,6 @@ export function PlayScreen({ instrument: original, manager, onBack }: Props) {
         </button>
       </header>
 
-      <WaveformStrip manager={manager} />
-
       <main className="relative min-h-0 flex-1 px-3 py-2">
         <InstrumentStage
           instrument={instrument}
@@ -172,8 +170,11 @@ export function PlayScreen({ instrument: original, manager, onBack }: Props) {
           onZoneHit={handleZoneHit}
           onFirstTouch={() => setInfoOpen(false)}
         />
+        <div className="pointer-events-none absolute inset-x-6 bottom-3 opacity-80">
+          <WaveformStrip manager={manager} />
+        </div>
         {infoOpen && !editing && (
-          <div className="sheet-in absolute inset-x-5 bottom-4 rounded-2xl border border-kiln bg-night-900/90 p-4 shadow-2xl backdrop-blur">
+          <div className="sheet-in absolute inset-x-5 bottom-12 rounded-2xl border border-kiln bg-night-900/90 p-4 shadow-2xl backdrop-blur">
             <p className="font-display text-[20px] font-medium text-plaster">{instrument.instrumentName}</p>
             <p className="mt-1 font-ui text-[14px] leading-relaxed text-plaster/85">{instrument.note}</p>
             {canFit && (

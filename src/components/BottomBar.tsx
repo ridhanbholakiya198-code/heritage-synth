@@ -26,7 +26,7 @@ const MODES: Array<{ id: PlayMode; label: string }> = [
 ];
 
 const select =
-  'h-11 min-w-0 truncate rounded-full border border-kiln bg-night-800 px-4 font-ui text-[14px] text-plaster focus:border-sand focus:outline-none';
+  'h-11 min-w-0 truncate rounded-full border border-kiln bg-night-800 pl-5 pr-3 font-ui text-[14px] text-plaster focus:border-sand focus:outline-none';
 
 export function BottomBar(p: Props) {
   return (
@@ -54,13 +54,13 @@ export function BottomBar(p: Props) {
             ))}
           </select>
         ) : (
-          <p className="min-w-0 flex-1 truncate pl-1 font-ui text-[12px] leading-tight text-sand">Touch the instrument to play</p>
+          <p className="min-w-0 flex-1 truncate pl-1 font-ui text-[12px] leading-tight text-sand">Touch to play</p>
         )}
       </div>
 
       <div className="mt-2.5 flex items-center gap-2">
         <select aria-label="Raga or scale" value={p.scaleId} onChange={(e) => p.onScale(e.target.value)} className={`${select} flex-1`}>
-          <option value="default">{p.defaultScaleName} (its own scale)</option>
+          <option value="default">{p.defaultScaleName} (own)</option>
           {SCALE_PRESETS.map((s) => (
             <option key={s.id} value={s.id}>
               {s.name}

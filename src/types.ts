@@ -12,7 +12,11 @@ export type StrikeType =
   | 'membrane'
   | 'metallic';
 
+export type SoundModel = 'generic' | 'conch' | 'veena' | 'sitar' | 'damaru' | 'dhol';
+
 export interface AcousticParams {
+  /** Instrument-specific voice. Falls back to the generic engine sound. */
+  soundModel?: SoundModel;
   baseFrequency: number;
   scaleName: string;
   scaleSemitones: number[];

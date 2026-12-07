@@ -346,7 +346,7 @@ export function FitToolbar({ geometry, aspect, selectedHead, onSelectHead, onCha
           <button
             type="button"
             className={chip(false)}
-            disabled={geometry.holes.length <= 2}
+            disabled={geometry.holes.length <= 1}
             onClick={() => onChange({ ...geometry, holes: geometry.holes.slice(0, -1) })}
           >
             Remove last hole
@@ -357,7 +357,7 @@ export function FitToolbar({ geometry, aspect, selectedHead, onSelectHead, onCha
           <input
             type="range"
             min={2}
-            max={14}
+            max={30}
             step={0.2}
             value={geometry.radius}
             onChange={(e) => onChange({ ...geometry, radius: parseFloat(e.target.value) })}

@@ -1,6 +1,7 @@
 import { clamp } from '../audio/dsp';
 import { defaultGeometry, geometryIsUsable, sanitizeGeometry } from '../data/geometry';
 import { defaultRhythmsFor } from '../data/rhythms';
+import { inferSoundModel } from '../data/soundModel';
 import type {
   AcousticParams,
   DrumHead,
@@ -13,6 +14,7 @@ import type {
   Pt,
   Quad,
   RhythmPattern,
+  SoundModel,
 } from '../types';
 
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
@@ -43,8 +45,9 @@ Rules
   * "strings_fretted" (plucked or bowed neck): fingerboard = four corners p0,p1,p2,p3. p0 and p1 are the two ends of the NUT edge (the head/peg end where open strings begin), p0 on the side of the first string and p1 on the side of the last string. p2 is the body-end corner on the p1 side, p3 the body-end corner on the p0 side. The quad must hug the outer strings along the usable neck. strings = number of playing strings you can see (1-12), frets = number of frets or playable positions (6-20; 9 for a fretless bowed neck).
   * "strings_open" (harp, santoor, tanpura, zither, anything where each string is a separate note): p0 = start of the first (lowest) string, p1 = start of the last (highest) string, p2 = end of the last string, p3 = end of the first string. The quad covers all strings. strings = number of strings (2-12).
   * "drums": drums = every visible playable drum head. kind = "dayan" (small tuned right-hand tabla head), "bayan" (large bass tabla head), "membrane" (any other skin) or "metallic" (bell, gong, cymbal). cx, cy = centre of the playable skin, rx = horizontal radius, ry = vertical radius (both in the same 0-1000 image units), rotation = tilt in degrees clockwise (0 if upright). Use the skin, not the shell. label = short name.
-  * "holes": holes = centre point of each finger hole, ordered from the mouth/blowing end toward the far end. holeRadius = radius of one hole as 0-1000 of image WIDTH.
+  * "holes" for a conch / shankha or any horn WITHOUT finger holes: give exactly ONE point at the centre of the shell and holeRadius about 150-250 (large, covering the shell body). For flutes: holes = centre point of each finger hole, ordered from the mouth/blowing end toward the far end. holeRadius = radius of one hole as 0-1000 of image WIDTH.
   Only fill the group that matches the layout; leave the other groups empty.
+- soundModel: "conch" for shankha, "veena" for Saraswati veena, "sitar" for sitar/sarod, "damaru" for damaru, "dhol" for dhol; otherwise "generic".
 - rhythms: provide 2 authentic traditional rhythms or melody patterns for THIS instrument. Each has name, style, bpm (60-160), and 6-16 steps ({ degree, beats }, degree = scale degree 0-7, beats 0.5, 1, 1.5, or 2).
 - note: exactly two short sentences covering history and acoustics.
 - era: "Ancient", "Classical" or "Modern".`;
@@ -84,6 +87,7 @@ const RESPONSE_SCHEMA = {
       required: ['baseFrequency', 'scaleName', 'scaleSemitones', 'resonanceQ', 'decay', 'brightness', 'harmonicRichness'],
     },
     layout: str({ enum: ['strings_fretted', 'strings_open', 'drums', 'holes'] }),
+    soundModel: str({ enum: ['generic', 'conch', 'veena', 'sitar', 'damaru', 'dhol'] }),
     fingerboard: {
       type: 'OBJECT',
       properties: {
@@ -283,7 +287,10 @@ export function normalizeAnalysis(raw: unknown): InstrumentAnalysis {
     percussionProfile: profile,
   };
 
-  const geometry = normalizeGeometry(r, engineType, profile);
+  const name = typeof r.instrumentName === 'string' ? r.instrumentName : '';
+  const soundModel = inferSoundModel(name, engineType, r.soundModel);
+  acousticParams.soundModel = soundModel;
+  const geometry = normalizeGeometry(r, engineType, profile, soundModel);
 
   const rhythms = normalizeRhythms(r.rhythms, engineType);
 
@@ -341,7 +348,7 @@ function scaleFactor(values: number[]): number {
   return 0.1;
 }
 
-function normalizeGeometry(r: Rec, engine: EngineType, profile: PercussionProfile): Geometry {
+function normalizeGeometry(r: Rec, engine: EngineType, profile: PercussionProfile, model: SoundModel): Geometry {
   const layout = typeof r.layout === 'string' ? r.layout : '';
   let g: Geometry | null = null;
 
@@ -387,6 +394,6 @@ function normalizeGeometry(r: Rec, engine: EngineType, profile: PercussionProfil
     g = { kind: 'holes', holes, radius: Number.isFinite(rr) && rr > 0 ? rr * f : 4.5 };
   }
 
-  if (!g || !geometryIsUsable(g)) return defaultGeometry(engine, profile);
+  if (!g || !geometryIsUsable(g)) return defaultGeometry(engine, profile, model);
   return sanitizeGeometry(g);
 }

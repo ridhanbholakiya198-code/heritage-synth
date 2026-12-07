@@ -17,7 +17,11 @@ const BODY_FORMANTS = [
  * plus quietly swelling sympathetic strings (tarab / tanpura shimmer).
  */
 export class PluckedStringEngine implements InstrumentEngine {
-  readonly continuous = false;
+  /** Veena and sitar bend the string (meend) instead of re-plucking when the finger slides. */
+  get continuous(): boolean {
+    const m = this.params?.soundModel;
+    return m === 'veena' || m === 'sitar';
+  }
   readonly strum = true;
 
   private params: AcousticParams | null = null;
@@ -104,6 +108,7 @@ export class PluckedStringEngine implements InstrumentEngine {
     gain: number,
     when: number,
     attack: number,
+    tap?: AudioNode,
   ): AudioBufferSourceNode {
     const src = this.ctx.createBufferSource();
     src.buffer = this.getBuffer(freq, t60, pluckPos);
@@ -116,6 +121,7 @@ export class PluckedStringEngine implements InstrumentEngine {
     }
     src.connect(g);
     g.connect(this.input);
+    if (tap) g.connect(tap);
     src.start(when);
     src.onended = () => {
       src.disconnect();
@@ -129,15 +135,66 @@ export class PluckedStringEngine implements InstrumentEngine {
     const now = this.ctx.currentTime;
     const t60 = clamp(p.decay * (c.sustain ? 2.2 : 1), 0.4, 9);
     const pluckPos = clamp(0.12 + 0.3 * c.ny, 0.08, 0.5);
-    const main = this.play(c.freq, t60, pluckPos, 0.6 * c.velocity, now, 0);
+    const model = p.soundModel ?? 'generic';
+    const jawari = model === 'veena' || model === 'sitar';
 
-    // sympathetic strings: tonic, fifth and octave ring softly and swell in
-    if (p.sympathetic > 0.05) {
+    // jawari: the curved bridge makes the upper harmonics bloom *after* the pluck, not at it
+    let bloomIn: GainNode | undefined;
+    const bloomNodes: AudioNode[] = [];
+    if (jawari) {
+      const ctx = this.ctx;
+      const sitar = model === 'sitar';
+      bloomIn = ctx.createGain();
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = clamp(c.freq * (sitar ? 7 : 9), 1800, 5200);
+      bp.Q.value = 0.9;
+      const shaper = ctx.createWaveShaper();
+      shaper.curve = makeBuzzCurve(sitar ? 0.9 : 0.7);
+      const bloom = ctx.createGain();
+      const amount = (sitar ? 0.4 : 0.45) * c.velocity;
+      bloom.gain.setValueAtTime(0.0001, now);
+      bloom.gain.linearRampToValueAtTime(amount, now + 0.22);
+      bloom.gain.exponentialRampToValueAtTime(amount * 0.2, now + 0.22 + t60 * 0.5);
+      bloomIn.connect(bp);
+      bp.connect(shaper);
+      shaper.connect(bloom);
+      bloom.connect(this.input);
+      bloomNodes.push(bloomIn, bp, shaper, bloom);
+      window.setTimeout(() => bloomNodes.forEach((n) => n.disconnect()), (t60 * 1.2 + 1) * 1000);
+    }
+
+    const main = this.play(c.freq, t60, pluckPos, 0.6 * c.velocity, now, 0, bloomIn);
+
+    if (model === 'veena') {
+      // gamaka: a grace slide up into the note, then a small kampita shake that fades
+      main.detune.setValueAtTime(-80, now);
+      main.detune.linearRampToValueAtTime(0, now + 0.09);
+      const lfo = this.ctx.createOscillator();
+      lfo.frequency.value = 5.6;
+      const depth = this.ctx.createGain();
+      depth.gain.setValueAtTime(0, now);
+      depth.gain.setValueAtTime(0, now + 0.14);
+      depth.gain.linearRampToValueAtTime(26, now + 0.3);
+      depth.gain.linearRampToValueAtTime(0, now + 1.4);
+      lfo.connect(depth);
+      depth.connect(main.detune);
+      lfo.start(now);
+      lfo.stop(now + 1.5);
+      lfo.onended = () => {
+        lfo.disconnect();
+        depth.disconnect();
+      };
+    }
+
+    // sympathetic strings: tonic, fifth and octave ring softly and swell in (chikari / taraf)
+    const symp = model === 'veena' ? Math.max(p.sympathetic, 0.5) : p.sympathetic;
+    if (symp > 0.05) {
       const base = p.baseFrequency;
       for (const ratio of [1, 1.5, 2]) {
         const sf = base * ratio;
         if (Math.abs(sf - c.freq) / c.freq < 0.01 || sf > 3000) continue;
-        this.play(sf, t60 * 1.5, 0.3, 0.085 * p.sympathetic * c.velocity, now + 0.015, 0.14);
+        this.play(sf, t60 * 1.5, 0.3, 0.085 * symp * c.velocity, now + 0.015, 0.14);
       }
     }
 
