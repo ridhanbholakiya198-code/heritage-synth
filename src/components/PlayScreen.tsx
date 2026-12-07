@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AudioEngineManager } from '../audio/AudioEngineManager';
+import { withGeometry } from '../data/geometry';
 import { getInstrumentRhythms, resolveZoneForDegree } from '../data/rhythms';
 import { SCALE_PRESETS } from '../data/scales';
-import type { Instrument, PlayableZone } from '../types';
+import type { Geometry, Instrument, PlayableZone } from '../types';
 import { BottomBar, type PlayMode } from './BottomBar';
-import { BackIcon, InfoIcon } from './Icons';
+import { FitToolbar } from './FitEditor';
+import { BackIcon, EyeIcon, EyeOffIcon, FitIcon, InfoIcon } from './Icons';
 import { InstrumentStage } from './InstrumentStage';
 import { WaveformStrip } from './WaveformStrip';
 
@@ -16,7 +18,11 @@ interface Props {
   onBack: () => void;
 }
 
-export function PlayScreen({ instrument, manager, onBack }: Props) {
+export function PlayScreen({ instrument: original, manager, onBack }: Props) {
+  const [geometry, setGeometry] = useState<Geometry>(original.geometry);
+  const [editing, setEditing] = useState(false);
+  const [selectedHead, setSelectedHead] = useState(0);
+  const [guides, setGuides] = useState(true);
   const [scaleId, setScaleId] = useState('default');
   const [reverb, setReverb] = useState(DEFAULT_REVERB);
   const [sustain, setSustain] = useState(false);
@@ -26,9 +32,12 @@ export function PlayScreen({ instrument, manager, onBack }: Props) {
   const [stepIdx, setStepIdx] = useState(0);
   const [autoActiveIds, setAutoActiveIds] = useState<Set<string>>(new Set());
   const timerRef = useRef<number | null>(null);
+  const beforeEdit = useRef<Geometry>(original.geometry);
 
+  const instrument = useMemo(() => withGeometry(original, geometry), [original, geometry]);
   const rhythms = useMemo(() => getInstrumentRhythms(instrument), [instrument]);
   const activeRhythm = rhythms[rhythmIdx] ?? rhythms[0];
+  const canFit = original.source === 'photo';
 
   const scale =
     scaleId === 'default'
@@ -46,16 +55,16 @@ export function PlayScreen({ instrument, manager, onBack }: Props) {
 
   useEffect(() => {
     setStepIdx(0);
-  }, [mode, rhythmIdx, instrument]);
+  }, [mode, rhythmIdx, original]);
 
   const guideZoneId = useMemo(() => {
-    if (mode !== 'guide' || !activeRhythm?.steps.length) return null;
+    if (mode !== 'guide' || editing || !activeRhythm?.steps.length) return null;
     const step = activeRhythm.steps[stepIdx % activeRhythm.steps.length];
     return resolveZoneForDegree(instrument.playableZones, step.degree)?.id ?? null;
-  }, [mode, activeRhythm, stepIdx, instrument.playableZones]);
+  }, [mode, editing, activeRhythm, stepIdx, instrument.playableZones]);
 
   useEffect(() => {
-    if (mode !== 'auto' || !activeRhythm?.steps.length) {
+    if (mode !== 'auto' || editing || !activeRhythm?.steps.length) {
       setAutoActiveIds(new Set());
       return;
     }
@@ -92,7 +101,7 @@ export function PlayScreen({ instrument, manager, onBack }: Props) {
       if (activeNote) manager.noteOff(activeNote);
       setAutoActiveIds(new Set());
     };
-  }, [mode, activeRhythm, instrument.playableZones, manager]);
+  }, [mode, editing, activeRhythm, instrument.playableZones, manager]);
 
   const handleZoneHit = (zone: PlayableZone) => {
     if (mode !== 'guide' || !activeRhythm?.steps.length) return;
@@ -101,39 +110,46 @@ export function PlayScreen({ instrument, manager, onBack }: Props) {
     }
   };
 
-  const reset = () => {
-    setScaleId('default');
-    setReverb(DEFAULT_REVERB);
-    setSustain(false);
+  const startEdit = () => {
+    beforeEdit.current = geometry;
     setMode('manual');
+    setInfoOpen(false);
+    setSelectedHead(0);
+    setEditing(true);
   };
 
+  const iconBtn = (on: boolean) =>
+    `flex h-10 w-10 items-center justify-center rounded-full border active:bg-night-600 ${
+      on ? 'border-plaster bg-plaster text-night' : 'border-kiln text-plaster'
+    }`;
+
   return (
-    <div className="flex h-full flex-col bg-ebony">
-      <header className="safe-top flex items-center gap-3 px-3 pb-2 pt-3">
-        <button
-          type="button"
-          aria-label="Back"
-          onClick={onBack}
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-gold/30 text-gold active:bg-ebony-600"
-        >
+    <div className="film flex h-full flex-col bg-night">
+      <header className="safe-top flex items-center gap-2.5 px-3 pb-1 pt-3">
+        <button type="button" aria-label="Back" onClick={onBack} className={iconBtn(false)}>
           <BackIcon />
         </button>
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate font-display text-lg leading-tight text-ivory">{instrument.instrumentName}</h1>
-          <p className="truncate font-ui text-[11px] uppercase tracking-[0.16em] text-brass">
-            {instrument.origin} · {instrument.era}
+        <div className="min-w-0 flex-1 pl-1">
+          <h1 className="truncate font-display text-[24px] font-medium leading-none text-plaster">{instrument.instrumentName}</h1>
+          <p className="mt-1 truncate font-ui text-[12px] text-sand">
+            {instrument.origin}, {instrument.era.toLowerCase()}
           </p>
         </div>
         <button
           type="button"
-          aria-label="About this instrument"
-          aria-pressed={infoOpen}
-          onClick={() => setInfoOpen((v) => !v)}
-          className={`flex h-10 w-10 items-center justify-center rounded-full border text-gold active:bg-ebony-600 ${
-            infoOpen ? 'border-gold bg-ebony-700' : 'border-gold/30'
-          }`}
+          aria-label={guides ? 'Hide guides' : 'Show guides'}
+          aria-pressed={guides}
+          onClick={() => setGuides((v) => !v)}
+          className={iconBtn(false)}
         >
+          {guides ? <EyeIcon /> : <EyeOffIcon />}
+        </button>
+        {canFit && (
+          <button type="button" aria-label="Adjust the playing area" aria-pressed={editing} onClick={() => (editing ? setEditing(false) : startEdit())} className={iconBtn(editing)}>
+            <FitIcon />
+          </button>
+        )}
+        <button type="button" aria-label="About this instrument" aria-pressed={infoOpen} onClick={() => setInfoOpen((v) => !v)} className={iconBtn(infoOpen)}>
           <InfoIcon />
         </button>
       </header>
@@ -148,39 +164,56 @@ export function PlayScreen({ instrument, manager, onBack }: Props) {
           usingDefaultScale={scaleId === 'default'}
           guideZoneId={guideZoneId}
           autoActiveIds={autoActiveIds}
+          showGuides={guides || editing}
+          editing={editing}
+          selectedHead={selectedHead}
+          onSelectHead={setSelectedHead}
+          onGeometry={setGeometry}
           onZoneHit={handleZoneHit}
           onFirstTouch={() => setInfoOpen(false)}
         />
-        {infoOpen && (
-          <div className="info-card absolute inset-x-5 top-4 rounded-xl border border-gold/40 bg-ebony-900/92 p-4 shadow-xl backdrop-blur">
-            <p className="font-display text-base text-gold-soft">{instrument.instrumentName}</p>
-            <p className="mt-1 font-ui text-sm leading-relaxed text-ivory/90">{instrument.note}</p>
-            <p className="mt-2 font-ui text-xs text-brass">
-              Tap, pluck or slide on the glowing zones. Switch between Manual, Tap Glow &amp; Auto below.
-            </p>
+        {infoOpen && !editing && (
+          <div className="sheet-in absolute inset-x-5 bottom-4 rounded-2xl border border-kiln bg-night-900/90 p-4 shadow-2xl backdrop-blur">
+            <p className="font-display text-[20px] font-medium text-plaster">{instrument.instrumentName}</p>
+            <p className="mt-1 font-ui text-[14px] leading-relaxed text-plaster/85">{instrument.note}</p>
+            {canFit && (
+              <p className="mt-2 font-ui text-[12.5px] leading-snug text-sand">
+                Touch points not on the strings? Tap the corners icon at the top and drag them into place.
+              </p>
+            )}
           </div>
         )}
       </main>
 
-      <BottomBar
-        scaleId={scaleId}
-        defaultScaleName={instrument.acousticParams.scaleName}
-        reverb={reverb}
-        sustain={sustain}
-        mode={mode}
-        rhythms={rhythms}
-        rhythmIdx={rhythmIdx}
-        onMode={(m) => {
-          setInfoOpen(false);
-          setMode(m);
-        }}
-        onRhythm={setRhythmIdx}
-        onScale={setScaleId}
-        onReverb={setReverb}
-        onSustain={setSustain}
-        onReset={reset}
-        onNew={onBack}
-      />
+      {editing ? (
+        <FitToolbar
+          geometry={geometry}
+          aspect={original.aspect}
+          selectedHead={selectedHead}
+          onSelectHead={setSelectedHead}
+          onChange={setGeometry}
+          onReset={() => setGeometry(beforeEdit.current)}
+          onDone={() => setEditing(false)}
+        />
+      ) : (
+        <BottomBar
+          scaleId={scaleId}
+          defaultScaleName={instrument.acousticParams.scaleName}
+          reverb={reverb}
+          sustain={sustain}
+          mode={mode}
+          rhythms={rhythms}
+          rhythmIdx={rhythmIdx}
+          onMode={(m) => {
+            setInfoOpen(false);
+            setMode(m);
+          }}
+          onRhythm={setRhythmIdx}
+          onScale={setScaleId}
+          onReverb={setReverb}
+          onSustain={setSustain}
+        />
+      )}
     </div>
   );
 }

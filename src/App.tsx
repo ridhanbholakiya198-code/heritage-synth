@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AudioEngineManager } from './audio/AudioEngineManager';
+import { zonesFor } from './data/geometry';
 import { HomeScreen } from './components/HomeScreen';
 import { PlayScreen } from './components/PlayScreen';
 import { SettingsModal } from './components/SettingsModal';
@@ -10,7 +11,7 @@ import { pickImage, prepareImage } from './utils/image';
 
 type Screen = 'home' | 'analyzing' | 'play';
 
-const STEPS = ['Studying the photo…', 'Identifying the instrument…', 'Mapping playable zones…', 'Tuning the strings…'];
+const STEPS = ['Looking at the photo', 'Finding strings, skins and holes', 'Placing the touch points', 'Tuning to the instrument'];
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>('home');
@@ -67,7 +68,7 @@ export default function App() {
     ensureManager();
     setError(null);
     if (!settings.apiKey) {
-      setSettingsNotice('Add your free Gemini API key to analyse photos — or try a demo instrument.');
+      setSettingsNotice('Add your free Gemini key to read photos, or try a practice board.');
       setSettingsOpen(true);
       return;
     }
@@ -93,12 +94,14 @@ export default function App() {
         mimeType: prepared.mimeType,
         signal: ctrl.signal,
       });
+      const aspect = prepared.width / prepared.height;
       setInstrument({
         ...analysis,
         id: `photo-${Date.now()}`,
         source: 'photo',
         imageUrl: prepared.dataUrl,
-        aspect: prepared.width / prepared.height,
+        aspect,
+        playableZones: zonesFor(analysis, aspect),
       });
       setScreen('play');
     } catch (e) {
@@ -132,7 +135,7 @@ export default function App() {
   };
 
   return (
-    <div className="h-full w-full bg-ebony text-ivory">
+    <div className="h-full w-full bg-night text-plaster">
       {screen === 'home' && (
         <HomeScreen
           hasKey={!!settings.apiKey}
@@ -148,22 +151,23 @@ export default function App() {
       )}
 
       {screen === 'analyzing' && (
-        <div className="relative flex h-full flex-col items-center justify-center overflow-hidden px-8 text-center">
-          {photo && (
-            <img src={photo} alt="" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-25 blur-xl" />
-          )}
-          <div className="relative">
+        <div className="film relative flex h-full flex-col items-center justify-center overflow-hidden px-8 text-center">
+          {photo && <img src={photo} alt="" className="absolute inset-0 h-full w-full scale-110 object-cover opacity-30 blur-2xl" />}
+          <div className="relative flex w-full flex-col items-center">
             {photo && (
-              <div className="shimmer mx-auto mb-8 h-56 w-56 overflow-hidden rounded-2xl border border-gold/50 shadow-[0_0_50px_rgba(212,175,55,0.25)]">
-                <img src={photo} alt="Your photo" className="h-full w-full object-cover" />
+              <div className="relative mb-9 w-full max-w-[17rem] overflow-hidden rounded-[20px] shadow-[0_24px_60px_rgba(0,0,0,0.6)]">
+                <img src={photo} alt="Your photo" className="block max-h-[44vh] w-full object-cover" />
+                <div className="scan-line" />
               </div>
             )}
-            <p className="font-display text-xl text-gold-soft">{STEPS[step]}</p>
-            <p className="mt-2 font-ui text-sm text-ivory/60">Gemini Vision is listening with its eyes.</p>
+            <p className="font-display text-[26px] font-medium leading-tight text-plaster">{STEPS[step]}</p>
+            <p className="mt-2 max-w-[18rem] font-ui text-[14px] leading-relaxed text-sand">
+              Gemini is reading your photo. This takes a few seconds.
+            </p>
             <button
               type="button"
               onClick={() => abortRef.current?.abort()}
-              className="mt-8 rounded-xl border border-gold/40 px-6 py-3 font-ui text-sm text-ivory active:bg-ebony-600"
+              className="mt-8 h-12 rounded-full border border-kiln px-8 font-ui text-[15px] text-plaster active:bg-night-600"
             >
               Cancel
             </button>

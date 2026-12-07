@@ -4,7 +4,7 @@ const config: CapacitorConfig = {
   appId: 'com.heritagesynth.app',
   appName: 'Heritage Synth',
   webDir: 'dist',
-  backgroundColor: '#12100E',
+  backgroundColor: '#14100D',
   android: {
     allowMixedContent: false,
   },

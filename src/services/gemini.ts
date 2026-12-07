@@ -1,14 +1,18 @@
 import { clamp } from '../audio/dsp';
+import { defaultGeometry, geometryIsUsable, sanitizeGeometry } from '../data/geometry';
 import { defaultRhythmsFor } from '../data/rhythms';
 import type {
   AcousticParams,
+  DrumHead,
   EngineType,
   Era,
+  Geometry,
+  HoleSpec,
   InstrumentAnalysis,
   PercussionProfile,
-  PlayableZone,
+  Pt,
+  Quad,
   RhythmPattern,
-  StrikeType,
 } from '../types';
 
 const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models';
@@ -26,34 +30,29 @@ export class GeminiError extends Error {
 }
 
 const ENGINES: EngineType[] = ['plucked_string', 'bowed_string', 'wind', 'percussion'];
-const STRIKES: StrikeType[] = [
-  'dayan_open',
-  'dayan_rim',
-  'dayan_damp',
-  'bayan_open',
-  'bayan_slap',
-  'membrane',
-  'metallic',
-];
 
-const PROMPT = `You are an expert ethnomusicologist, organologist and audio-synthesis designer.
-The image may show a real musical instrument, or a museum painting, sculpture, ancient carving or illustration that contains one.
+const PROMPT = `You are an expert organologist, ethnomusicologist and computer-vision annotator.
+The image may show a real musical instrument, or a museum painting, sculpture, carving or illustration that contains one.
 Identify the most prominent instrument and answer ONLY with JSON that matches the response schema.
 
 Rules
 - If no playable musical instrument is visible, set isInstrument=false, explain briefly in "note", and fill the other fields with neutral defaults.
-- engineType: "plucked_string" (lutes, harps, zithers, guitars), "bowed_string" (sarangi, violin, erhu, esraj), "wind" (flutes, reeds, harmonium, organs) or "percussion" (drums, bells, gongs, xylophones, idiophones).
-- acousticParams: tuned to THIS instrument's real-world timbre (baseFrequency 40-1000, scaleName + scaleSemitones 5-12 values starting with 0, resonanceQ 0.5-12, decay 0.3-7, brightness 0-1, harmonicRichness 0-1, sympathetic 0-1, buzz 0-1, glide 0.02-0.25, vibratoDepth 0-30, pitchDrop 0-0.6, bassFrequency, percussionProfile).
-- playableZones: 5 to 12 generous touch targets placed directly over the PLAYABLE parts as they appear in THIS image (strings/frets, holes, drum heads, keys). Keep each zone at least 10% wide and 14% tall so fingers can tap it easily.
-  x, y, width, height are PERCENT (0-100) of the whole image; x,y is top-left.
-  degree = integer scale degree (0 = tonic, rising logically). label = short note or bol name. shape = "ellipse" for round drum heads, else "rect".
-  For percussion set strike; for non-percussion set strike to "none".
-- rhythms: provide 2 iconic, authentic traditional rhythms or melody patterns specifically for THIS instrument and its musical culture. Each has name, style, bpm (60-160), and 6-16 steps ({ degree, beats } where degree matches playableZones and beats is 0.5, 1, 1.5, or 2).
+- engineType: "plucked_string" (veena, sitar, tanpura, guitar, harp, santoor), "bowed_string" (sarangi, violin, esraj, erhu), "wind" (flutes, shehnai, reeds) or "percussion" (drums, bells, gongs).
+- acousticParams: tuned to THIS instrument's real timbre (baseFrequency 40-1000, scaleName + scaleSemitones 5-12 values starting with 0, resonanceQ 0.5-12, decay 0.3-7, brightness 0-1, harmonicRichness 0-1, sympathetic 0-1, buzz 0-1, glide 0.02-0.25, vibratoDepth 0-30, pitchDrop 0-0.6, bassFrequency, percussionProfile).
+- layout and geometry: mark the EXACT playing surface as it appears in this image. All coordinates are normalised 0-1000: x runs left to right across the WHOLE image, y runs top to bottom across the WHOLE image. Be precise: the points must sit on the real strings, drum skins and holes, not around the object.
+  * "strings_fretted" (plucked or bowed neck): fingerboard = four corners p0,p1,p2,p3. p0 and p1 are the two ends of the NUT edge (the head/peg end where open strings begin), p0 on the side of the first string and p1 on the side of the last string. p2 is the body-end corner on the p1 side, p3 the body-end corner on the p0 side. The quad must hug the outer strings along the usable neck. strings = number of playing strings you can see (1-12), frets = number of frets or playable positions (6-20; 9 for a fretless bowed neck).
+  * "strings_open" (harp, santoor, tanpura, zither, anything where each string is a separate note): p0 = start of the first (lowest) string, p1 = start of the last (highest) string, p2 = end of the last string, p3 = end of the first string. The quad covers all strings. strings = number of strings (2-12).
+  * "drums": drums = every visible playable drum head. kind = "dayan" (small tuned right-hand tabla head), "bayan" (large bass tabla head), "membrane" (any other skin) or "metallic" (bell, gong, cymbal). cx, cy = centre of the playable skin, rx = horizontal radius, ry = vertical radius (both in the same 0-1000 image units), rotation = tilt in degrees clockwise (0 if upright). Use the skin, not the shell. label = short name.
+  * "holes": holes = centre point of each finger hole, ordered from the mouth/blowing end toward the far end. holeRadius = radius of one hole as 0-1000 of image WIDTH.
+  Only fill the group that matches the layout; leave the other groups empty.
+- rhythms: provide 2 authentic traditional rhythms or melody patterns for THIS instrument. Each has name, style, bpm (60-160), and 6-16 steps ({ degree, beats }, degree = scale degree 0-7, beats 0.5, 1, 1.5, or 2).
 - note: exactly two short sentences covering history and acoustics.
 - era: "Ancient", "Classical" or "Modern".`;
 
 const num = (type: 'NUMBER' | 'INTEGER' = 'NUMBER') => ({ type });
 const str = (extra: Record<string, unknown> = {}) => ({ type: 'STRING', ...extra });
+
+const PT = { type: 'OBJECT', properties: { x: num(), y: num() }, required: ['x', 'y'] };
 
 const RESPONSE_SCHEMA = {
   type: 'OBJECT',
@@ -84,23 +83,37 @@ const RESPONSE_SCHEMA = {
       },
       required: ['baseFrequency', 'scaleName', 'scaleSemitones', 'resonanceQ', 'decay', 'brightness', 'harmonicRichness'],
     },
-    playableZones: {
+    layout: str({ enum: ['strings_fretted', 'strings_open', 'drums', 'holes'] }),
+    fingerboard: {
+      type: 'OBJECT',
+      properties: {
+        p0: PT,
+        p1: PT,
+        p2: PT,
+        p3: PT,
+        strings: num('INTEGER'),
+        frets: num('INTEGER'),
+      },
+      required: ['p0', 'p1', 'p2', 'p3', 'strings'],
+    },
+    drums: {
       type: 'ARRAY',
       items: {
         type: 'OBJECT',
         properties: {
+          kind: str({ enum: ['dayan', 'bayan', 'membrane', 'metallic'] }),
           label: str(),
-          degree: num('INTEGER'),
-          x: num(),
-          y: num(),
-          width: num(),
-          height: num(),
-          shape: str({ enum: ['rect', 'ellipse'] }),
-          strike: str({ enum: ['none', ...STRIKES] }),
+          cx: num(),
+          cy: num(),
+          rx: num(),
+          ry: num(),
+          rotation: num(),
         },
-        required: ['label', 'degree', 'x', 'y', 'width', 'height'],
+        required: ['kind', 'cx', 'cy', 'rx', 'ry'],
       },
     },
+    holes: { type: 'ARRAY', items: PT },
+    holeRadius: num(),
     rhythms: {
       type: 'ARRAY',
       items: {
@@ -125,7 +138,7 @@ const RESPONSE_SCHEMA = {
       },
     },
   },
-  required: ['isInstrument', 'instrumentName', 'origin', 'era', 'note', 'engineType', 'acousticParams', 'playableZones'],
+  required: ['isInstrument', 'instrumentName', 'origin', 'era', 'note', 'engineType', 'acousticParams', 'layout'],
 };
 
 export interface AnalyzeRequest {
@@ -270,8 +283,7 @@ export function normalizeAnalysis(raw: unknown): InstrumentAnalysis {
     percussionProfile: profile,
   };
 
-  let zones = normalizeZones(r.playableZones, engineType, profile);
-  if (zones.length < 2) zones = fallbackZones(engineType, profile);
+  const geometry = normalizeGeometry(r, engineType, profile);
 
   const rhythms = normalizeRhythms(r.rhythms, engineType);
 
@@ -282,7 +294,7 @@ export function normalizeAnalysis(raw: unknown): InstrumentAnalysis {
     note: typeof r.note === 'string' ? r.note : '',
     engineType,
     acousticParams,
-    playableZones: zones,
+    geometry,
     rhythms,
   };
 }
@@ -311,69 +323,70 @@ function normalizeRhythms(raw: unknown, engine: EngineType): RhythmPattern[] {
   return parsed.length > 0 ? parsed : defaultRhythmsFor(engine);
 }
 
-function normalizeZones(raw: unknown, engine: EngineType, profile: PercussionProfile): PlayableZone[] {
-  if (!Array.isArray(raw)) return [];
-  let items = raw
-    .filter((z): z is Rec => !!z && typeof z === 'object')
-    .map((z) => ({
-      label: typeof z.label === 'string' ? z.label : '',
-      degree: Math.round(Number(z.degree)),
-      x: Number(z.x),
-      y: Number(z.y),
-      width: Number(z.width),
-      height: Number(z.height),
-      shape: z.shape === 'ellipse' ? ('ellipse' as const) : ('rect' as const),
-      strike: STRIKES.includes(z.strike as StrikeType) ? (z.strike as StrikeType) : undefined,
-    }))
-    .filter((z) => [z.x, z.y, z.width, z.height].every(Number.isFinite) && z.width > 0 && z.height > 0);
+type Rec2 = Record<string, unknown>;
 
-  const maxExtent = Math.max(0, ...items.map((z) => Math.max(z.x + z.width, z.y + z.height)));
-  if (maxExtent > 0 && maxExtent <= 1.5) {
-    items = items.map((z) => ({ ...z, x: z.x * 100, y: z.y * 100, width: z.width * 100, height: z.height * 100 }));
-  }
+const asPt = (v: unknown): Pt | null => {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Rec2;
+  const x = Number(o.x);
+  const y = Number(o.y);
+  return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+};
 
-  const minW = 9;
-  const minH = 12;
-  return items.slice(0, 20).map((z, i) => {
-    const x = clamp(z.x, 0, 100 - minW);
-    const y = clamp(z.y, 0, 100 - minH);
-    const strike = engine === 'percussion' ? (z.strike ?? (profile === 'metallic' ? 'metallic' : 'membrane')) : undefined;
-    return {
-      id: `z${i}`,
-      label: z.label || `${i + 1}`,
-      degree: Number.isFinite(z.degree) ? z.degree : i,
-      x,
-      y,
-      width: clamp(z.width, minW, 100 - x),
-      height: clamp(z.height, minH, 100 - y),
-      shape: z.shape,
-      strike,
-    };
-  });
+/** Model coordinates are 0-1000; the app works in percent. Accepts 0-1 and 0-100 too, just in case. */
+function scaleFactor(values: number[]): number {
+  const max = Math.max(0, ...values);
+  if (max <= 1.5) return 100;
+  if (max <= 100) return 1;
+  return 0.1;
 }
 
-export function fallbackZones(engine: EngineType, profile: PercussionProfile): PlayableZone[] {
-  const mk = (i: number, x: number, y: number, w: number, h: number, shape: 'rect' | 'ellipse' = 'rect'): PlayableZone => ({
-    id: `z${i}`,
-    label: `${i + 1}`,
-    degree: i,
-    x,
-    y,
-    width: w,
-    height: h,
-    shape,
-  });
-  switch (engine) {
-    case 'bowed_string':
-      return Array.from({ length: 8 }, (_, i) => mk(i, 35, 12 + i * 9, 30, 12));
-    case 'wind':
-      return Array.from({ length: 8 }, (_, i) => mk(7 - i, 8 + i * 11, 38, 11, 24));
-    case 'percussion':
-      return [
-        { ...mk(0, 15, 22, 32, 56, 'ellipse'), label: 'Bass', strike: profile === 'metallic' ? 'metallic' : 'membrane' },
-        { ...mk(1, 53, 22, 32, 56, 'ellipse'), label: 'Treble', strike: profile === 'metallic' ? 'metallic' : 'membrane' },
-      ];
-    default:
-      return Array.from({ length: 8 }, (_, i) => mk(i, 8 + i * 10.5, 32, 10.5, 36));
+function normalizeGeometry(r: Rec, engine: EngineType, profile: PercussionProfile): Geometry {
+  const layout = typeof r.layout === 'string' ? r.layout : '';
+  let g: Geometry | null = null;
+
+  if ((layout === 'strings_fretted' || layout === 'strings_open') && r.fingerboard && typeof r.fingerboard === 'object') {
+    const fb = r.fingerboard as Rec2;
+    const pts = [asPt(fb.p0), asPt(fb.p1), asPt(fb.p2), asPt(fb.p3)];
+    if (pts.every((p): p is Pt => p !== null)) {
+      const f = scaleFactor(pts.flatMap((p) => [p.x, p.y]));
+      const quad = pts.map((p) => ({ x: p.x * f, y: p.y * f })) as Quad;
+      const open = layout === 'strings_open';
+      g = {
+        kind: 'strings',
+        mode: open ? 'open' : 'fret',
+        quad,
+        strings: Math.round(num_(fb.strings, open ? 7 : 4, 1, 12)),
+        frets: Math.round(num_(fb.frets, engine === 'bowed_string' ? 9 : 12, 4, 20)),
+      };
+    }
+  } else if (layout === 'drums' && Array.isArray(r.drums)) {
+    const raw = (r.drums as unknown[]).filter((d): d is Rec2 => !!d && typeof d === 'object');
+    const f = scaleFactor(raw.flatMap((d) => [Number(d.cx), Number(d.cy), Number(d.rx), Number(d.ry)].filter(Number.isFinite)));
+    const heads: DrumHead[] = raw
+      .map((d, i) => {
+        const kind = (['dayan', 'bayan', 'membrane', 'metallic'] as const).find((k) => k === d.kind) ?? 'membrane';
+        return {
+          id: `head-${i}`,
+          kind,
+          label: typeof d.label === 'string' && d.label ? d.label : `Drum ${i + 1}`,
+          cx: Number(d.cx) * f,
+          cy: Number(d.cy) * f,
+          rx: Number(d.rx) * f,
+          ry: Number(d.ry) * f,
+          rot: Number(d.rotation) || 0,
+        };
+      })
+      .filter((h) => [h.cx, h.cy, h.rx, h.ry].every(Number.isFinite) && h.rx > 0 && h.ry > 0);
+    if (heads.length) g = { kind: 'drums', heads };
+  } else if (layout === 'holes' && Array.isArray(r.holes)) {
+    const pts = (r.holes as unknown[]).map(asPt).filter((p): p is Pt => p !== null);
+    const f = scaleFactor(pts.flatMap((p) => [p.x, p.y]));
+    const holes: HoleSpec[] = pts.map((p, i) => ({ id: `hole-${i}`, x: p.x * f, y: p.y * f }));
+    const rr = Number(r.holeRadius);
+    g = { kind: 'holes', holes, radius: Number.isFinite(rr) && rr > 0 ? rr * f : 4.5 };
   }
+
+  if (!g || !geometryIsUsable(g)) return defaultGeometry(engine, profile);
+  return sanitizeGeometry(g);
 }

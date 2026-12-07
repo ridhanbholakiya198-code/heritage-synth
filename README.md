@@ -1,7 +1,7 @@
 # Heritage Synth
 
 Photograph any musical instrument — or a painting, carving or museum piece that contains one — and play it.
-Google Gemini Vision identifies the instrument and maps playable touch zones over your photo; four physics-inspired
+Google Gemini Vision identifies the instrument and marks its real playing surface (fingerboard corners, drum skins, finger holes); the app turns that geometry into exact touch zones, and you can fine-tune it by hand with the Fit tool; four physics-inspired
 Web Audio engines synthesise the sound live. No audio files are used anywhere.
 
 React + TypeScript + Tailwind, packaged for Android with Capacitor.
@@ -15,7 +15,7 @@ npm install
 npm run dev          # http://localhost:5173 (also reachable on your LAN)
 ```
 
-The four demo instruments (Saraswati Veena, Tabla, Bansuri, Sarangi) work immediately, offline, with no API key.
+The four practice boards (Veena, Tabla, Bansuri, Sarangi) work immediately, offline, with no API key.
 For photo analysis, tap the key icon and paste your own free Gemini key from <https://aistudio.google.com/apikey>.
 
 Type-check: `npm run typecheck`
@@ -99,3 +99,11 @@ generic layout is used if the model returns no usable zones.
 - The model defaults to `gemini-2.5-flash`; if Google renames or retires it, change the model name in Settings — no rebuild needed.
 - Fonts are system serif / sans so the app stays fully offline.
 - Sound is synthesised, not sampled: it is expressive and instrument-flavoured, but it is a model, not a recording.
+
+
+## Redesign notes (v2)
+
+- New cinematic design (Bhaktapur dusk palette), fonts bundled via @fontsource (works offline). Run `npm install` once for the new font packages.
+- `src/data/geometry.ts` compiles `Geometry` (strings / drums / holes) into polygon zones. `src/utils/hitTest.ts` hit-tests exact polygons.
+- `FitEditor.tsx` is the manual adjust tool (corner handles, drum handles, hole dots).
+- Practice boards are drawn from the same geometry (`BoardArt.tsx`); no cartoon instruments remain.

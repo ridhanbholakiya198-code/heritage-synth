@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { AudioEngineManager } from '../audio/AudioEngineManager';
 
-/** Subtle gold oscilloscope driven by the master AnalyserNode. */
+/** Thin oscilloscope line driven by the master analyser. */
 export function WaveformStrip({ manager }: { manager: AudioEngineManager }) {
   const ref = useRef<HTMLCanvasElement>(null);
 
@@ -27,12 +27,12 @@ export function WaveformStrip({ manager }: { manager: AudioEngineManager }) {
       analyser.getByteTimeDomainData(data);
       g.clearRect(0, 0, w, h);
       const grad = g.createLinearGradient(0, 0, w, 0);
-      grad.addColorStop(0, 'rgba(212,175,55,0)');
-      grad.addColorStop(0.2, 'rgba(212,175,55,0.9)');
-      grad.addColorStop(0.8, 'rgba(232,207,122,0.9)');
-      grad.addColorStop(1, 'rgba(212,175,55,0)');
+      grad.addColorStop(0, 'rgba(242,176,76,0)');
+      grad.addColorStop(0.2, 'rgba(242,176,76,0.85)');
+      grad.addColorStop(0.8, 'rgba(247,204,133,0.85)');
+      grad.addColorStop(1, 'rgba(242,176,76,0)');
       g.strokeStyle = grad;
-      g.lineWidth = 1.6 * (window.devicePixelRatio || 1);
+      g.lineWidth = 1.4 * (window.devicePixelRatio || 1);
       g.beginPath();
       const step = data.length / w;
       for (let x = 0; x < w; x++) {
@@ -52,5 +52,5 @@ export function WaveformStrip({ manager }: { manager: AudioEngineManager }) {
     };
   }, [manager]);
 
-  return <canvas ref={ref} className="block h-9 w-full" aria-hidden="true" />;
+  return <canvas ref={ref} className="block h-7 w-full" aria-hidden="true" />;
 }
