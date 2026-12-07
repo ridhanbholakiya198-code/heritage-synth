@@ -15,6 +15,10 @@ interface Props {
   onMode: (m: PlayMode) => void;
   onRhythm: (idx: number) => void;
   onScale: (id: string) => void;
+  isWind?: boolean;
+  blowMode?: boolean;
+  blowHint?: string;
+  onBlowMode?: (on: boolean) => void;
   onReverb: (v: number) => void;
   onSustain: (on: boolean) => void;
 }
@@ -53,6 +57,22 @@ export function BottomBar(p: Props) {
               </option>
             ))}
           </select>
+        ) : p.isWind && p.onBlowMode ? (
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
+            {p.blowMode && p.blowHint && (
+              <span className="min-w-0 truncate font-ui text-[11px] text-amber-300">{p.blowHint}</span>
+            )}
+            <button
+              type="button"
+              aria-pressed={p.blowMode}
+              onClick={() => p.onBlowMode?.(!p.blowMode)}
+              className={`h-9 shrink-0 rounded-full border px-3.5 font-ui text-[13px] font-medium transition ${
+                p.blowMode ? 'border-plaster bg-plaster text-night' : 'border-kiln bg-night-800 text-sand'
+              }`}
+            >
+              {p.blowMode ? 'Mic: Blow' : 'Touch'}
+            </button>
+          </div>
         ) : (
           <p className="min-w-0 flex-1 truncate pl-1 font-ui text-[12px] leading-tight text-sand">Touch to play</p>
         )}

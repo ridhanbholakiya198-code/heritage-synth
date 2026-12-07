@@ -191,7 +191,7 @@ export class WindEngine implements InstrumentEngine {
     const p = this.params!;
     const now = ctx.currentTime;
     const rich = clamp(p.harmonicRichness, 0, 1);
-    const pressureOf = (ny: number) => 0.75 + 0.35 * (1 - clamp(ny, 0, 1));
+    const pressureOf = (ny: number) => 0.25 + 0.95 * (1 - clamp(ny, 0, 1));
     let pressure = pressureOf(c.ny);
 
     // tonal core ----------------------------------------------------------------------------------

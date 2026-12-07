@@ -43,6 +43,7 @@ export class PercussionEngine implements InstrumentEngine {
 
   private params: AcousticParams | null = null;
   private noise: AudioBuffer;
+  private dholAlt = 0;
 
   constructor(
     private ctx: AudioContext,
@@ -179,7 +180,7 @@ export class PercussionEngine implements InstrumentEngine {
           { ratio: 2.9, gain: 0.2, decay: 0.06 },
         ],
         gain: 0.55 * e.velocity,
-        pitchStart: 0.78 + 0.3 * clamp(c.ny, 0, 1),
+        pitchStart: 0.7 + 0.42 * clamp(c.ny, 0, 1),
         pitchTime: 0.05,
       });
       noiseBurst(e, { gain: 0.5 * e.velocity, freq: 3800, q: 1.1, dur: 0.012 });
@@ -207,7 +208,8 @@ export class PercussionEngine implements InstrumentEngine {
    */
   private dhol(e: StrikeEnv, c: PlayContext): void {
     const r = clamp(Math.hypot((c.nx - 0.5) * 2, (c.ny - 0.5) * 2), 0, 1);
-    const treble = c.zone.degree % 2 === 1;
+    const isAutoCenter = c.nx === 0.5 && c.ny === 0.5 && c.zone.degree === 0;
+    const treble = c.zone.degree % 2 === 1 || (isAutoCenter ? (this.dholAlt++ % 2) === 1 : c.nx > 0.62);
     const p = this.params!;
     if (!treble) {
       const f0 = clamp(p.bassFrequency > 0 ? p.bassFrequency : 72, 50, 110);

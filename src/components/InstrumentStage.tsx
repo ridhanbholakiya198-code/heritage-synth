@@ -21,6 +21,8 @@ interface Props {
   selectedHead: number;
   onSelectHead: (i: number) => void;
   onGeometry: (g: Geometry) => void;
+  blowMode?: boolean;
+  onHeldZoneChange?: (zone: PlayableZone | null) => void;
   onZoneHit?: (zone: PlayableZone) => void;
   onFirstTouch?: () => void;
 }
@@ -57,12 +59,15 @@ export function InstrumentStage({
   selectedHead,
   onSelectHead,
   onGeometry,
+  blowMode = false,
+  onHeldZoneChange,
   onZoneHit,
   onFirstTouch,
 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const notes = useRef(new Map<number, ActiveNote>());
+  const heldMap = useRef(new Map<number, PlayableZone>());
   const [touched, setTouched] = useState(false);
 
   // everything the animation loop reads lives in refs, so touches never re-render React
@@ -126,7 +131,12 @@ export function InstrumentStage({
   }, [autoActiveIds, instrument, trigger]);
 
   const syncHeld = () => {
-    held.current = new Set(Array.from(notes.current.values()).map((n) => n.zone.id));
+    const ids = new Set<string>();
+    notes.current.forEach((n) => ids.add(n.zone.id));
+    heldMap.current.forEach((z) => ids.add(z.id));
+    held.current = ids;
+    const list = Array.from(heldMap.current.values());
+    onHeldZoneChange?.(list.length ? list[list.length - 1] : null);
   };
 
   const locate = (e: React.PointerEvent): Pt => {
@@ -154,6 +164,13 @@ export function InstrumentStage({
     if (!z) return;
     onZoneHit?.(z);
     const { nx, ny } = localIn(z, p.x, p.y);
+    if (blowMode) {
+      heldMap.current.set(e.pointerId, z);
+      trigger(z, p, nx);
+      tick();
+      syncHeld();
+      return;
+    }
     const note = manager.noteOn(z, nx, ny, velocityOf(e));
     if (note) {
       notes.current.set(e.pointerId, note);
@@ -165,6 +182,17 @@ export function InstrumentStage({
 
   const onPointerMove = (e: React.PointerEvent) => {
     if (editing) return;
+    if (blowMode && heldMap.current.has(e.pointerId)) {
+      const p = locate(e);
+      const z = zoneAt(instrument.playableZones, p.x, p.y);
+      if (z && heldMap.current.get(e.pointerId)?.id !== z.id) {
+        heldMap.current.set(e.pointerId, z);
+        trigger(z, p, 0.5);
+        tick();
+        syncHeld();
+      }
+      return;
+    }
     const note = notes.current.get(e.pointerId);
     if (!note) return;
     const p = locate(e);
@@ -182,6 +210,7 @@ export function InstrumentStage({
   };
 
   const end = (e: React.PointerEvent) => {
+    if (heldMap.current.delete(e.pointerId)) syncHeld();
     const note = notes.current.get(e.pointerId);
     if (note) {
       manager.noteOff(note);

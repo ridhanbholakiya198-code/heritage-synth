@@ -154,6 +154,19 @@ export interface AnalyzeRequest {
 }
 
 export async function analyzeInstrument(req: AnalyzeRequest): Promise<InstrumentAnalysis> {
+  const fallback = req.model === 'gemini-3.5-flash-lite' ? 'gemini-3.6-flash' : 'gemini-3.5-flash-lite';
+  try {
+    return await analyzeOnce(req);
+  } catch (e) {
+    if (req.signal?.aborted) throw e;
+    if (e instanceof GeminiError && (e.kind === 'quota' || e.kind === 'network' || e.kind === 'other')) {
+      return await analyzeOnce({ ...req, model: fallback });
+    }
+    throw e;
+  }
+}
+
+async function analyzeOnce(req: AnalyzeRequest): Promise<InstrumentAnalysis> {
   const url = `${ENDPOINT}/${encodeURIComponent(req.model)}:generateContent`;
   const body = {
     contents: [
@@ -169,6 +182,7 @@ export async function analyzeInstrument(req: AnalyzeRequest): Promise<Instrument
       temperature: 0.2,
       responseMimeType: 'application/json',
       responseSchema: RESPONSE_SCHEMA,
+      thinkingConfig: { thinkingLevel: 'LOW' },
     },
   };
 

@@ -4,6 +4,7 @@ import { withGeometry } from '../data/geometry';
 import { getInstrumentRhythms, resolveZoneForDegree } from '../data/rhythms';
 import { SCALE_PRESETS } from '../data/scales';
 import type { Geometry, Instrument, PlayableZone } from '../types';
+import { MicBlowController, type MicStatus } from '../utils/micBlow';
 import { BottomBar, type PlayMode } from './BottomBar';
 import { FitToolbar } from './FitEditor';
 import { BackIcon, EyeIcon, EyeOffIcon, FitIcon, InfoIcon } from './Icons';
@@ -33,6 +34,16 @@ export function PlayScreen({ instrument: original, manager, onBack }: Props) {
   const [autoActiveIds, setAutoActiveIds] = useState<Set<string>>(new Set());
   const timerRef = useRef<number | null>(null);
   const beforeEdit = useRef<Geometry>(original.geometry);
+  const [blowMode, setBlowMode] = useState(false);
+  const [micStatus, setMicStatus] = useState<MicStatus>('off');
+  const [micMsg, setMicMsg] = useState('');
+  const [heldZone, setHeldZone] = useState<PlayableZone | null>(null);
+  const heldZoneRef = useRef<PlayableZone | null>(null);
+  heldZoneRef.current = heldZone;
+  const blowVoiceRef = useRef<ReturnType<AudioEngineManager['noteOn']> | null>(null);
+  const micRef = useRef<MicBlowController | null>(null);
+  const isWind = instrument.engineType === 'wind';
+  const needsFinger = instrument.acousticParams.soundModel !== 'conch' && instrument.playableZones.length > 2;
 
   const instrument = useMemo(() => withGeometry(original, geometry), [original, geometry]);
   const rhythms = useMemo(() => getInstrumentRhythms(instrument), [instrument]);
@@ -103,6 +114,71 @@ export function PlayScreen({ instrument: original, manager, onBack }: Props) {
     };
   }, [mode, editing, activeRhythm, instrument.playableZones, manager]);
 
+  useEffect(() => {
+    if (!isWind || !blowMode || mode !== 'manual' || editing) {
+      micRef.current?.stop();
+      micRef.current = null;
+      if (blowVoiceRef.current) {
+        manager.noteOff(blowVoiceRef.current);
+        blowVoiceRef.current = null;
+      }
+      setMicStatus('off');
+      return;
+    }
+
+    const mic = new MicBlowController();
+    micRef.current = mic;
+    void manager.resume();
+
+    void mic.start({
+      onStatus: (st, msg) => {
+        setMicStatus(st);
+        setMicMsg(msg ?? '');
+      },
+      onLevel: (lvl) => {
+        const targetZone = needsFinger
+          ? heldZoneRef.current
+          : (heldZoneRef.current ?? instrument.playableZones[0] ?? null);
+
+        if (lvl <= 0 || !targetZone) {
+          if (blowVoiceRef.current) {
+            manager.noteOff(blowVoiceRef.current);
+            blowVoiceRef.current = null;
+          }
+          return;
+        }
+
+        const ny = Math.max(0, Math.min(1, 1 - lvl));
+        if (!blowVoiceRef.current) {
+          void manager.resume();
+          blowVoiceRef.current = manager.noteOn(targetZone, 0.5, ny, 0.9);
+        } else if (blowVoiceRef.current.zone.id !== targetZone.id) {
+          blowVoiceRef.current = manager.noteMove(blowVoiceRef.current, targetZone, 0.5, ny);
+        } else {
+          blowVoiceRef.current.voice.update({ ny });
+        }
+      },
+    });
+
+    return () => {
+      mic.stop();
+      micRef.current = null;
+      if (blowVoiceRef.current) {
+        manager.noteOff(blowVoiceRef.current);
+        blowVoiceRef.current = null;
+      }
+    };
+  }, [isWind, blowMode, mode, editing, needsFinger, instrument.playableZones, manager]);
+
+  const blowHint =
+    micStatus === 'calibrating'
+      ? 'Stay quiet…'
+      : micStatus === 'error'
+        ? micMsg || 'Mic error'
+        : needsFinger
+          ? 'Hold a hole & blow'
+          : 'Blow into mic';
+
   const handleZoneHit = (zone: PlayableZone) => {
     if (mode !== 'guide' || !activeRhythm?.steps.length) return;
     if (!guideZoneId || zone.id === guideZoneId) {
@@ -167,6 +243,8 @@ export function PlayScreen({ instrument: original, manager, onBack }: Props) {
           selectedHead={selectedHead}
           onSelectHead={setSelectedHead}
           onGeometry={setGeometry}
+          blowMode={isWind && blowMode && mode === 'manual'}
+          onHeldZoneChange={setHeldZone}
           onZoneHit={handleZoneHit}
           onFirstTouch={() => setInfoOpen(false)}
         />
@@ -205,8 +283,16 @@ export function PlayScreen({ instrument: original, manager, onBack }: Props) {
           mode={mode}
           rhythms={rhythms}
           rhythmIdx={rhythmIdx}
+          isWind={isWind}
+          blowMode={blowMode}
+          blowHint={blowHint}
+          onBlowMode={(on) => {
+            setInfoOpen(false);
+            setBlowMode(on);
+          }}
           onMode={(m) => {
             setInfoOpen(false);
+            if (m !== 'manual') setBlowMode(false);
             setMode(m);
           }}
           onRhythm={setRhythmIdx}
