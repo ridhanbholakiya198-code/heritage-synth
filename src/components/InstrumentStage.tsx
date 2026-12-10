@@ -126,8 +126,8 @@ export function InstrumentStage({
     chosen.current = null;
     let note: ActiveNote | null = null;
     let lastAbove = 0;
-    const OPEN = 0.14;
-    const CLOSE = 0.07;
+    const OPEN = 0.09;
+    const CLOSE = 0.04;
     const id = window.setInterval(() => {
       const zones = live.current.instrument.playableZones;
       if (!zones.length) return;

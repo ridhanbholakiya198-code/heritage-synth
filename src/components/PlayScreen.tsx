@@ -3,6 +3,7 @@ import type { AudioEngineManager } from '../audio/AudioEngineManager';
 import { BreathInput } from '../audio/BreathInput';
 import { interactionOf } from '../data/interaction';
 import { withGeometry } from '../data/geometry';
+import { toBaseFormInstrument } from '../data/baseForm';
 import { getInstrumentRhythms, resolveZoneForDegree } from '../data/rhythms';
 import { SCALE_PRESETS } from '../data/scales';
 import type { Geometry, Instrument, PlayableZone } from '../types';
@@ -23,6 +24,7 @@ interface Props {
 export function PlayScreen({ instrument: original, manager, onBack }: Props) {
   const [geometry, setGeometry] = useState<Geometry>(original.geometry);
   const [editing, setEditing] = useState(false);
+  const [baseView, setBaseView] = useState(false);
   const [selectedHead, setSelectedHead] = useState(0);
   const [guides, setGuides] = useState(true);
   const [scaleId, setScaleId] = useState('default');
@@ -41,7 +43,11 @@ export function PlayScreen({ instrument: original, manager, onBack }: Props) {
   const [sensitivity, setSensitivity] = useState(1.6);
   const beforeEdit = useRef<Geometry>(original.geometry);
 
-  const instrument = useMemo(() => withGeometry(original, geometry), [original, geometry]);
+  const fittedInstrument = useMemo(() => withGeometry(original, geometry), [original, geometry]);
+  const instrument = useMemo(
+    () => (baseView && original.source === 'photo' ? toBaseFormInstrument(fittedInstrument) : fittedInstrument),
+    [baseView, original.source, fittedInstrument],
+  );
   const rhythms = useMemo(() => getInstrumentRhythms(instrument), [instrument]);
   const activeRhythm = rhythms[rhythmIdx] ?? rhythms[0];
   const canFit = original.source === 'photo';
@@ -207,6 +213,22 @@ export function PlayScreen({ instrument: original, manager, onBack }: Props) {
           {guides ? <EyeIcon /> : <EyeOffIcon />}
         </button>
         {canFit && (
+          <button
+            type="button"
+            aria-label={baseView ? 'Show uploaded photo' : 'Show clean base form'}
+            aria-pressed={baseView}
+            onClick={() => {
+              setEditing(false);
+              setBaseView((v) => !v);
+            }}
+            className={`h-10 rounded-full border px-3 font-ui text-[12px] font-medium active:bg-night-600 ${
+              baseView ? 'border-plaster bg-plaster text-night' : 'border-kiln text-plaster'
+            }`}
+          >
+            {baseView ? 'Photo' : 'Base'}
+          </button>
+        )}
+        {canFit && !baseView && (
           <button type="button" aria-label="Adjust the playing area" aria-pressed={editing} onClick={() => (editing ? setEditing(false) : startEdit())} className={iconBtn(editing)}>
             <FitIcon />
           </button>

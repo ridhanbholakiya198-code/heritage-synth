@@ -358,11 +358,41 @@ function drawFlute(g: Ctx, w: number, h: number, geo: Extract<Geometry, { kind: 
   }
 }
 
+function drawConch(g: Ctx, w: number, h: number, dpr: number) {
+  const cx = w * 0.5;
+  const cy = h * 0.5;
+  const rx = w * 0.34;
+  const ry = h * 0.27;
+  g.save();
+  g.shadowColor = 'rgba(0,0,0,0.65)';
+  g.shadowBlur = 28 * dpr;
+  g.shadowOffsetY = 10 * dpr;
+  const shell = g.createRadialGradient(cx - rx * 0.25, cy - ry * 0.25, rx * 0.1, cx, cy, Math.max(rx, ry));
+  shell.addColorStop(0, '#f7ebd5');
+  shell.addColorStop(0.55, '#dcc59e');
+  shell.addColorStop(1, '#8d6e46');
+  g.beginPath();
+  g.ellipse(cx, cy, rx, ry, -0.18, 0, Math.PI * 2);
+  g.fillStyle = shell;
+  g.fill();
+  g.restore();
+
+  // spiral aperture ridges
+  g.strokeStyle = 'rgba(70,45,20,0.35)';
+  g.lineWidth = 1.6 * dpr;
+  for (let i = 1; i <= 4; i++) {
+    g.beginPath();
+    g.ellipse(cx + rx * 0.12 * i * 0.35, cy, rx * (0.72 - i * 0.13), ry * (0.72 - i * 0.13), -0.18, 0, Math.PI * 2);
+    g.stroke();
+  }
+}
+
 export function drawBoard(g: Ctx, w: number, h: number, inst: Instrument, dpr: number) {
   backdrop(g, w, h);
   const geo = inst.geometry;
-  if (geo.kind === 'strings') drawNeck(g, w, h, geo, inst.engineType === 'plucked_string', dpr);
+  if (geo.kind === 'strings') drawNeck(g, w, h, geo, inst.engineType === 'plucked_string' && geo.mode !== 'open', dpr);
   else if (geo.kind === 'drums') drawDrums(g, w, h, geo, dpr);
+  else if (geo.holes.length <= 1) drawConch(g, w, h, dpr);
   else drawFlute(g, w, h, geo, dpr);
   vignette(g, w, h);
 }

@@ -45,12 +45,16 @@ export class WindEngine implements InstrumentEngine {
     }
     this.wave = this.ctx.createPeriodicWave(real, imag);
 
-    // lip-reed brass spectrum: warmer for shankha (single), brighter brass for trumpet/horn
+    // lip-reed brass spectrum: real measured Shankha roll-off [0, -8, -15.3, -22.8, -23 dB] vs bright trumpet
     const cr = new Array<number>(28).fill(0);
     const ci = new Array<number>(28).fill(0);
     const isTrumpet = this.v.lipBuzz >= 0.5 && this.v.single < 0.5;
-    const slopeBrass = isTrumpet ? 1.18 : 1.75;
-    for (let k = 1; k < 28; k++) ci[k] = 1 / Math.pow(k, slopeBrass);
+    if (isTrumpet) {
+      for (let k = 1; k < 28; k++) ci[k] = 1 / Math.pow(k, 1.18);
+    } else {
+      const shankhaAmps = [0, 1.0, 0.398, 0.172, 0.072, 0.070, 0.032, 0.018, 0.009];
+      for (let k = 1; k < shankhaAmps.length; k++) ci[k] = shankhaAmps[k];
+    }
     this.conchWave = this.ctx.createPeriodicWave(cr, ci);
   }
 
@@ -89,9 +93,17 @@ export class WindEngine implements InstrumentEngine {
     g2.connect(buzz);
 
     const mix = ctx.createGain();
-    const formants: Array<[number, number, number]> = (
-      v.body.length ? v.body : [{ f: 720, q: 2.2, g: 1 }, { f: 1420, q: 3, g: 0.7 }, { f: 2650, q: 2.5, g: 0.3 }]
-    ).map((b) => [b.f, b.q, clamp(b.g, 0, 1.4)]);
+    const conchFormants: Array<[number, number, number]> = [
+      [410, 2.4, 1.0],
+      [820, 3.0, 0.42],
+    ];
+    const formants: Array<[number, number, number]> = !isMelodicBrass
+      ? conchFormants
+      : (v.body.length ? v.body : [{ f: 950, q: 2.2, g: 1 }, { f: 1950, q: 3, g: 0.7 }, { f: 2900, q: 2.5, g: 0.35 }]).map((b) => [
+          b.f,
+          b.q,
+          clamp(b.g, 0, 1.4),
+        ]);
     const fNodes: BiquadFilterNode[] = formants.map(([f, q, gain]) => {
       const b = ctx.createBiquadFilter();
       b.type = 'bandpass';
@@ -106,7 +118,7 @@ export class WindEngine implements InstrumentEngine {
     });
     const body = ctx.createBiquadFilter();
     body.type = 'lowpass';
-    body.frequency.value = 1400;
+    body.frequency.value = isMelodicBrass ? 2100 : 1050;
     body.Q.value = 0.5;
     const bodyGain = ctx.createGain();
     bodyGain.gain.value = 0.5;
@@ -133,7 +145,7 @@ export class WindEngine implements InstrumentEngine {
     air.loop = true;
     const abp = ctx.createBiquadFilter();
     abp.type = 'bandpass';
-    abp.frequency.value = isMelodicBrass ? 1750 : 950;
+    abp.frequency.value = isMelodicBrass ? 1750 : 760;
     abp.Q.value = 0.55;
     const ag = ctx.createGain();
     ag.gain.setValueAtTime(0.0001, now);
@@ -165,9 +177,9 @@ export class WindEngine implements InstrumentEngine {
     wobbleSrc.loop = true;
     const wlp = ctx.createBiquadFilter();
     wlp.type = 'lowpass';
-    wlp.frequency.value = 16;
+    wlp.frequency.value = isMelodicBrass ? 16 : 7;
     const wg = ctx.createGain();
-    wg.gain.value = isMelodicBrass ? 28 : 180;
+    wg.gain.value = isMelodicBrass ? 28 : 34;
     wobbleSrc.connect(wlp);
     wlp.connect(wg);
     wg.connect(o1.detune);
