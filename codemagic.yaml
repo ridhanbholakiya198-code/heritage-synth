@@ -1,0 +1,25 @@
+workflows:
+  android-debug:
+    name: Heritage Synth Android APK
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      node: 20
+      java: 21
+    scripts:
+      - name: Install dependencies and build web app
+        script: |
+          npm ci || npm install
+          npm run build
+      - name: Add Android platform and sync Capacitor
+        script: |
+          npx cap add android
+          python3 scripts/patch-manifest.py
+          npx cap sync android
+      - name: Build Debug APK
+        script: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+    artifacts:
+      - android/app/build/outputs/apk/debug/*.apk
