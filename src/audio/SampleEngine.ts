@@ -19,6 +19,7 @@ export class SampleEngine implements InstrumentEngine {
   private packs = new Map<string, Loaded>();
   private loading = new Map<string, Promise<void>>();
   private current: Loaded | null = null;
+  private hitCursor = 0;
 
   constructor(
     private ctx: AudioContext,
@@ -91,8 +92,10 @@ export class SampleEngine implements InstrumentEngine {
       buf = near.buf;
       rate = Math.pow(2, (midi - near.midi) / 12);
     } else {
-      const idx = clamp(Math.round(((c.zone.pitchScale ?? 1) > 1.12 ? 1 : 0) * (pack.hits.length - 1)), 0, pack.hits.length - 1);
-      buf = pack.hits[c.zone.index ?? idx] ?? pack.hits[idx];
+      const idx = (this.hitCursor++) % pack.hits.length;
+      buf = pack.hits[idx];
+      const baseScale = c.zone.pitchScale ?? 1;
+      rate = clamp(baseScale * (0.96 + Math.random() * 0.08), 0.75, 1.35);
     }
     src.buffer = buf;
     src.playbackRate.value = rate;
@@ -113,9 +116,8 @@ export class SampleEngine implements InstrumentEngine {
       update: (u: VoiceUpdate) => {
         if (released) return;
         if (u.freq && u.freq > 0 && pack.pitched.length) {
-          const midi = 69 + 12 * Math.log2(u.freq / 440);
-          const near = pack.pitched.reduce((a, b) => (Math.abs(b.midi - midi) < Math.abs(a.midi - midi) ? b : a));
-          src.playbackRate.setTargetAtTime(Math.pow(2, (midi - near.midi) / 12), ctx.currentTime, 0.04);
+          const ratio = clamp(u.freq / c.freq, 0.5, 2.0);
+          src.playbackRate.setTargetAtTime(rate * ratio, ctx.currentTime, 0.045);
         }
         if (u.breath !== undefined && looping) g.gain.setTargetAtTime(level * (0.15 + 0.95 * u.breath), ctx.currentTime, 0.04);
       },

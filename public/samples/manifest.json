@@ -1,1 +1,53 @@
-{ "packs": {} }
+{
+  "packs": {
+    "shankha": {
+      "label": "Shankha (Real Conch)",
+      "notes": {
+        "G#4": "shankha/Gs4.mp3"
+      },
+      "loop": [
+        0.75,
+        3.1
+      ]
+    },
+    "damaru": {
+      "label": "Damaru (Real Hourglass Drum)",
+      "hits": [
+        "damaru/hit1.mp3",
+        "damaru/hit2.mp3",
+        "damaru/hit3.mp3"
+      ]
+    },
+    "rudra_veena": {
+      "label": "Rudra Veena (Real Been)",
+      "notes": {
+        "G2": "rudra_veena/G2.mp3",
+        "G3": "rudra_veena/G3.mp3"
+      }
+    },
+    "saraswati_veena": {
+      "label": "Saraswati Veena (Real)",
+      "notes": {
+        "A#3": "saraswati_veena/As3.mp3",
+        "D#4": "saraswati_veena/Ds4.mp3"
+      }
+    },
+    "sitar": {
+      "label": "Sitar (Real)",
+      "notes": {
+        "D3": "sitar/D3.mp3",
+        "E4": "sitar/E4.mp3"
+      }
+    },
+    "bansuri": {
+      "label": "Bansuri (Real Bamboo Flute)",
+      "notes": {
+        "D#4": "bansuri/Ds4.mp3"
+      },
+      "loop": [
+        0.5,
+        2.2
+      ]
+    }
+  }
+}

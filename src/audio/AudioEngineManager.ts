@@ -96,9 +96,26 @@ export class AudioEngineManager {
     this.engines[inst.engineType].configure(inst.acousticParams);
     this.useSamples = false;
     // real recordings, when a matching pack exists; the synthesiser plays until they are decoded
-    const key = inst.acousticParams.samplePack;
+    const inferPack = (): string | undefined => {
+      if (inst.acousticParams.samplePack) return inst.acousticParams.samplePack;
+      const sm = inst.acousticParams.soundModel;
+      const n = inst.instrumentName.toLowerCase();
+      if (sm === 'conch' || /shankh|sankh|conch/.test(n)) return 'shankha';
+      if (sm === 'damaru' || /damaru|damru/.test(n)) return 'damaru';
+      if (/rudra\s*veena|been/.test(n)) return 'rudra_veena';
+      if (sm === 'sitar' || /sitar/.test(n)) return 'sitar';
+      if (sm === 'veena' || /veena|yazh|yaazh/.test(n)) return 'saraswati_veena';
+      if (/bansuri|flute|venu/.test(n)) return 'bansuri';
+      return undefined;
+    };
+    const key = inferPack();
     if (key) {
-      this.samples.continuous = inst.engineType === 'wind' || inst.engineType === 'bowed_string';
+      this.samples.continuous =
+        inst.engineType === 'wind' ||
+        inst.engineType === 'bowed_string' ||
+        key === 'rudra_veena' ||
+        key === 'saraswati_veena' ||
+        key === 'sitar';
       void this.samples.prepare(key).then((ok) => {
         if (ok && this.instrument === inst && this.samples.select(key)) this.useSamples = true;
       });
