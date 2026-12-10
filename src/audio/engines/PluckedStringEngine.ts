@@ -20,7 +20,7 @@ const BODY_FORMANTS = [
 export class PluckedStringEngine implements InstrumentEngine {
   /** Veena and sitar bend the string (meend) instead of re-plucking when the finger slides. */
   get continuous(): boolean {
-    return this.v.bend >= 0.5;
+    return this.v.bend >= 0.35;
   }
   private v: ResolvedVoice = resolveVoice({} as AcousticParams, 'plucked_string');
   readonly strum = true;
@@ -82,12 +82,13 @@ export class PluckedStringEngine implements InstrumentEngine {
         f.gain.value = this.v.body.length ? 0 : BODY_FORMANTS[i].g * (0.6 + 0.6 * params.harmonicRichness);
       }
     });
-    const cut = 680 + clamp(params.brightness, 0, 1) * 1550;
+    const bassWarm = params.baseFrequency < 185 ? 0.78 : 1;
+    const cut = (620 + clamp(params.brightness, 0, 1) * 1450) * bassWarm;
     this.tone.frequency.value = cut;
     this.tone.Q.value = 0.7;
     this.tone2.frequency.value = cut * 1.15;
     this.tone2.Q.value = 0.6;
-    this.shaper.curve = makeBuzzCurve(Math.min(0.22, params.buzz * 0.35));
+    this.shaper.curve = this.v.jawari >= 0.65 ? makeBuzzCurve(Math.min(0.18, params.buzz * 0.28)) : null;
   }
 
   private getBuffer(freq: number, t60: number, pluckPos: number): AudioBuffer {
@@ -182,30 +183,31 @@ export class PluckedStringEngine implements InstrumentEngine {
 
     const main = this.play(c.freq, t60, pluckPos, 0.44 * c.velocity, now, 0, bloomIn);
 
-    // Warm hollow-body fundamental support (gives gourd/wood weight instead of thin synth pluck)
+    // Warm hollow-body fundamental support (bypasses shaper so gourd/wood weight stays clean)
     const bodyOsc = this.ctx.createOscillator();
-    bodyOsc.type = 'triangle';
+    bodyOsc.type = 'sine';
     bodyOsc.frequency.value = c.freq;
     const bodyLp = this.ctx.createBiquadFilter();
     bodyLp.type = 'lowpass';
-    bodyLp.frequency.value = clamp(c.freq * 1.6, 180, 900);
+    bodyLp.frequency.value = clamp(c.freq * 1.5, 160, 750);
     const bodyGain = this.ctx.createGain();
-    const bg = 0.24 * c.velocity;
+    const bg = (c.freq < 185 ? 0.34 : 0.24) * c.velocity;
+    const bodyDur = c.freq < 185 ? Math.min(0.75, t60 * 0.35) : Math.min(0.45, t60 * 0.25);
     bodyGain.gain.setValueAtTime(0.0001, now);
-    bodyGain.gain.linearRampToValueAtTime(bg, now + 0.006);
-    bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + Math.min(0.45, t60 * 0.25));
+    bodyGain.gain.linearRampToValueAtTime(bg, now + 0.008);
+    bodyGain.gain.exponentialRampToValueAtTime(0.0001, now + bodyDur);
     bodyOsc.connect(bodyLp);
     bodyLp.connect(bodyGain);
-    bodyGain.connect(this.input);
+    bodyGain.connect(this.tone);
     bodyOsc.start(now);
-    bodyOsc.stop(now + 0.5);
-    // Hollow gourd (tumba) cavity resonance: blooms warmly in 130-260 Hz
+    bodyOsc.stop(now + bodyDur + 0.05);
+    // Hollow gourd (tumba) cavity resonance: blooms warmly in 125-245 Hz
     const tumbaBp = this.ctx.createBiquadFilter();
     tumbaBp.type = 'bandpass';
-    tumbaBp.frequency.value = clamp(c.freq * 0.95, 130, 260);
-    tumbaBp.Q.value = 2.8;
+    tumbaBp.frequency.value = clamp(c.freq * 0.95, 125, 245);
+    tumbaBp.Q.value = 2.6;
     const tumbaGain = this.ctx.createGain();
-    tumbaGain.gain.value = 0.85;
+    tumbaGain.gain.value = c.freq < 185 ? 1.15 : 0.85;
     main.connect(tumbaBp);
     tumbaBp.connect(tumbaGain);
     tumbaGain.connect(this.tone);
@@ -259,7 +261,10 @@ export class PluckedStringEngine implements InstrumentEngine {
     return {
       update: (u: VoiceUpdate) => {
         if (u.freq && u.freq > 0) {
-          main.detune.setTargetAtTime(clamp(1200 * Math.log2(u.freq / c.freq), -1200, 1200), this.ctx.currentTime, 0.055);
+          const t = this.ctx.currentTime;
+          const ratio = clamp(u.freq / c.freq, 0.5, 2.0);
+          main.detune.setTargetAtTime(1200 * Math.log2(ratio), t, 0.04);
+          bodyOsc.frequency.setTargetAtTime(u.freq, t, 0.04);
         }
       },
       release: () => {

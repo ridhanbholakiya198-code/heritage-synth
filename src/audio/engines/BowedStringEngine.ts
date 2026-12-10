@@ -33,7 +33,7 @@ export class BowedStringEngine implements InstrumentEngine {
     this.slow = createNoiseBuffer(ctx, 3, 'pink');
     const real = new Array<number>(40).fill(0);
     const imag = new Array<number>(40).fill(0);
-    for (let k = 1; k < 40; k++) imag[k] = 1 / Math.pow(k, 1.12);
+    for (let k = 1; k < 40; k++) imag[k] = 1 / Math.pow(k, 1.42);
     this.wave = ctx.createPeriodicWave(real, imag);
   }
 
@@ -51,7 +51,7 @@ export class BowedStringEngine implements InstrumentEngine {
     const rich = clamp(p.harmonicRichness, 0, 1);
 
     const cutoffFor = (pressure: number) =>
-      clamp((1100 + clamp(p.brightness, 0, 1) * 6500) * (0.55 + 0.75 * pressure), 400, 14000);
+      clamp((850 + clamp(p.brightness, 0, 1) * 3400) * (0.6 + 0.65 * pressure), 400, 6200);
     const levelFor = (pressure: number) => (0.2 + 0.3 * pressure) * (0.55 + 0.45 * c.velocity);
     let pressure = clamp(1 - c.ny, 0, 1);
 
@@ -118,9 +118,10 @@ export class BowedStringEngine implements InstrumentEngine {
     nbp.frequency.value = clamp(c.freq * 3.5, 1100, 3800);
     nbp.Q.value = 1.1;
     const ng = ctx.createGain();
-    const steady = 0.05 + 0.28 * Math.max(0.55, v.friction);
-    ng.gain.setValueAtTime(steady + 0.36 * Math.max(0.55, v.friction), now);
-    ng.gain.exponentialRampToValueAtTime(Math.max(0.001, steady), now + 0.12);
+    const fr = Math.max(0.6, v.friction);
+    const steady = 0.08 + 0.32 * fr;
+    ng.gain.setValueAtTime(steady + 0.52 * fr, now);
+    ng.gain.exponentialRampToValueAtTime(Math.max(0.001, steady), now + 0.14);
     noiseSrc.connect(nbp);
     nbp.connect(ng);
     ng.connect(env);

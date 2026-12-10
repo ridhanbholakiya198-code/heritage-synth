@@ -218,9 +218,16 @@ export class PercussionEngine implements InstrumentEngine {
         noiseBurst(e, { gain: 0.45 * snap * e.velocity, freq: v.crackFreq * 1.45, q: 2, dur: 0.01 });
         noiseBurst({ ...e, time: t + 0.028, velocity: e.velocity * 0.4 }, { gain: 0.3 * snap, freq: v.crackFreq * 1.15, q: 1.4, dur: 0.01 });
         if (hourglass) {
-          noiseBurst({ ...e, time: t + 0.009, velocity: e.velocity * 0.8 }, { gain: 0.75 * snap, freq: 4100, q: 1.8, dur: 0.006 });
-          noiseBurst({ ...e, time: t + 0.019, velocity: e.velocity * 0.65 }, { gain: 0.60 * snap, freq: 4600, q: 1.9, dur: 0.005 });
-          noiseBurst({ ...e, time: t + 0.031, velocity: e.velocity * 0.5 }, { gain: 0.50 * snap, freq: 3800, q: 1.7, dur: 0.006 });
+          for (const [dt, velScale, fMul] of [[0.024, 0.55, 1.15], [0.046, 0.72, 1.08], [0.068, 0.92, 1.0]] as const) {
+            const kt: StrikeEnv = { ...e, time: t + dt, velocity: e.velocity * velScale, freq: e.freq * fMul, ring: 1 };
+            partialStrike(kt, {
+              partials: [{ ratio: 1, gain: 0.75, decay: 0.026 }, { ratio: 1.85, gain: 0.4, decay: 0.018 }],
+              gain: 0.45 * kt.velocity,
+              pitchStart: 1.12,
+              pitchTime: 0.015,
+            });
+            noiseBurst(kt, { gain: 0.85 * snap * velScale, freq: 3400 * fMul, q: 1.5, dur: 0.009 });
+          }
         }
       }
     };

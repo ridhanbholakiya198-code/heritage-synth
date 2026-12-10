@@ -45,10 +45,12 @@ export class WindEngine implements InstrumentEngine {
     }
     this.wave = this.ctx.createPeriodicWave(real, imag);
 
-    // lip-reed brass spectrum for the shankha: close to a sawtooth, every harmonic present
-    const cr = new Array<number>(26).fill(0);
-    const ci = new Array<number>(26).fill(0);
-    for (let k = 1; k < 26; k++) ci[k] = 1 / Math.pow(k, 1.75);
+    // lip-reed brass spectrum: warmer for shankha (single), brighter brass for trumpet/horn
+    const cr = new Array<number>(28).fill(0);
+    const ci = new Array<number>(28).fill(0);
+    const isTrumpet = this.v.lipBuzz >= 0.5 && this.v.single < 0.5;
+    const slopeBrass = isTrumpet ? 1.18 : 1.75;
+    for (let k = 1; k < 28; k++) ci[k] = 1 / Math.pow(k, slopeBrass);
     this.conchWave = this.ctx.createPeriodicWave(cr, ci);
   }
 
@@ -68,14 +70,16 @@ export class WindEngine implements InstrumentEngine {
 
     const o1 = ctx.createOscillator();
     o1.setPeriodicWave(this.conchWave!);
-    const start0 = 1 - 0.1 * v.onsetSwell;
+    const isMelodicBrass = v.single < 0.5;
+    const start0 = isMelodicBrass ? 0.974 : 1 - 0.1 * v.onsetSwell;
+    const swellDur = isMelodicBrass ? 0.038 : 0.15;
     o1.frequency.setValueAtTime(c.freq * start0, now);
-    o1.frequency.exponentialRampToValueAtTime(c.freq, now + 0.15);
+    o1.frequency.exponentialRampToValueAtTime(c.freq, now + swellDur);
     const o2 = ctx.createOscillator();
     o2.type = 'triangle';
     o2.detune.value = 0;
     o2.frequency.setValueAtTime(c.freq * start0, now);
-    o2.frequency.exponentialRampToValueAtTime(c.freq, now + 0.15);
+    o2.frequency.exponentialRampToValueAtTime(c.freq, now + swellDur);
     const buzz = ctx.createGain();
     buzz.gain.value = 0.55;
     const g2 = ctx.createGain();
@@ -129,7 +133,7 @@ export class WindEngine implements InstrumentEngine {
     air.loop = true;
     const abp = ctx.createBiquadFilter();
     abp.type = 'bandpass';
-    abp.frequency.value = 950;
+    abp.frequency.value = isMelodicBrass ? 1750 : 950;
     abp.Q.value = 0.55;
     const ag = ctx.createGain();
     ag.gain.setValueAtTime(0.0001, now);
@@ -163,7 +167,7 @@ export class WindEngine implements InstrumentEngine {
     wlp.type = 'lowpass';
     wlp.frequency.value = 16;
     const wg = ctx.createGain();
-    wg.gain.value = 180;
+    wg.gain.value = isMelodicBrass ? 28 : 180;
     wobbleSrc.connect(wlp);
     wlp.connect(wg);
     wg.connect(o1.detune);

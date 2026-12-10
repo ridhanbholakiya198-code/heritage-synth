@@ -30,6 +30,17 @@ const PRESETS: Record<string, Partial<VoiceParams>> = {
     body: [{ f: 235, q: 1.4, g: 7 }, { f: 460, q: 1.6, g: 5 }, { f: 700, q: 1.8, g: 2.5 }],
   },
   sitar: { bend: 1, gamaka: 0.1, jawari: 0.9, body: [{ f: 300, q: 1.3, g: 6 }, { f: 590, q: 1.6, g: 4.5 }, { f: 1175, q: 1.8, g: 2.5 }] },
+  sarangi: {
+    bend: 1,
+    friction: 0.8,
+    attack: 0.085,
+    gamaka: 0.48,
+    body: [
+      { f: 680, q: 4.5, g: 8 },
+      { f: 1320, q: 5.0, g: 7 },
+      { f: 2150, q: 3.5, g: 2.5 },
+    ],
+  },
   ravanahatha: {
     bend: 1,
     friction: 0.8,

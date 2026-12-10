@@ -31,6 +31,7 @@ export class AudioEngineManager {
   private instrument: Instrument | null = null;
   private scale: number[] = [0, 2, 4, 5, 7, 9, 11];
   private sustain = false;
+  private lastStrumAt = new WeakMap<ActiveNote, number>();
 
   constructor() {
     const AC: typeof AudioContext =
@@ -154,8 +155,12 @@ export class AudioEngineManager {
       return note;
     }
     if (engine.strum) {
+      const now = performance.now();
+      if (now - (this.lastStrumAt.get(note) ?? 0) < 65) return note;
       note.voice.release();
-      return this.noteOn(zone, nx, ny, 0.8) ?? note;
+      const next = this.noteOn(zone, nx, ny, 0.8) ?? note;
+      this.lastStrumAt.set(next, now);
+      return next;
     }
     return note;
   }

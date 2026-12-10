@@ -59,6 +59,7 @@ const bansuriParams: AcousticParams = {
 
 const sarangiParams: AcousticParams = {
   ...baseParams,
+  soundModel: 'sarangi',
   baseFrequency: 220,
   scaleName: 'Bhairav',
   scaleSemitones: [0, 1, 4, 5, 7, 8, 11],
