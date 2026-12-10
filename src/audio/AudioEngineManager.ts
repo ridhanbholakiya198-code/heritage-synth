@@ -44,13 +44,13 @@ export class AudioEngineManager {
     const convolver = ctx.createConvolver();
     convolver.buffer = createImpulseResponse(ctx, 2.6);
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -14;
-    comp.knee.value = 18;
-    comp.ratio.value = 4;
+    comp.threshold.value = -18;
+    comp.knee.value = 14;
+    comp.ratio.value = 8;
     comp.attack.value = 0.004;
     comp.release.value = 0.2;
     this.master = ctx.createGain();
-    this.master.gain.value = 0.9;
+    this.master.gain.value = 0.82;
     this.analyser = ctx.createAnalyser();
     this.analyser.fftSize = 1024;
     this.analyser.smoothingTimeConstant = 0.6;

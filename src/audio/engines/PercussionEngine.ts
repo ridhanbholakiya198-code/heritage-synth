@@ -218,8 +218,9 @@ export class PercussionEngine implements InstrumentEngine {
         noiseBurst(e, { gain: 0.45 * snap * e.velocity, freq: v.crackFreq * 1.45, q: 2, dur: 0.01 });
         noiseBurst({ ...e, time: t + 0.028, velocity: e.velocity * 0.4 }, { gain: 0.3 * snap, freq: v.crackFreq * 1.15, q: 1.4, dur: 0.01 });
         if (hourglass) {
-          noiseBurst({ ...e, time: t + 0.013, velocity: e.velocity * 0.7 }, { gain: 0.65 * snap, freq: 3900, q: 1.6, dur: 0.008 });
-          noiseBurst({ ...e, time: t + 0.044, velocity: e.velocity * 0.45 }, { gain: 0.45 * snap, freq: 4400, q: 1.8, dur: 0.007 });
+          noiseBurst({ ...e, time: t + 0.009, velocity: e.velocity * 0.8 }, { gain: 0.75 * snap, freq: 4100, q: 1.8, dur: 0.006 });
+          noiseBurst({ ...e, time: t + 0.019, velocity: e.velocity * 0.65 }, { gain: 0.60 * snap, freq: 4600, q: 1.9, dur: 0.005 });
+          noiseBurst({ ...e, time: t + 0.031, velocity: e.velocity * 0.5 }, { gain: 0.50 * snap, freq: 3800, q: 1.7, dur: 0.006 });
         }
       }
     };

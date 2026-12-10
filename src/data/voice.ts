@@ -35,7 +35,7 @@ const PRESETS: Record<string, Partial<VoiceParams>> = {
     friction: 0.8,
     attack: 0.14,
     gamaka: 0.3,
-    body: [{ f: 260, q: 2, g: 6 }, { f: 880, q: 2.2, g: 7 }, { f: 2100, q: 2.5, g: 4 }],
+    body: [{ f: 250, q: 2.5, g: 6 }, { f: 920, q: 5.0, g: 9 }, { f: 1850, q: 3.2, g: 3 }],
   },
   damaru: {
     double: 1,

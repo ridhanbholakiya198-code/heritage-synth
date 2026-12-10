@@ -115,11 +115,11 @@ export class BowedStringEngine implements InstrumentEngine {
     noiseSrc.loop = true;
     const nbp = ctx.createBiquadFilter();
     nbp.type = 'bandpass';
-    nbp.frequency.value = clamp(c.freq * 4, 1200, 5000);
-    nbp.Q.value = 0.8;
+    nbp.frequency.value = clamp(c.freq * 3.5, 1100, 3800);
+    nbp.Q.value = 1.1;
     const ng = ctx.createGain();
-    const steady = 0.03 + 0.22 * Math.max(0.45, v.friction);
-    ng.gain.setValueAtTime(steady + 0.28 * Math.max(0.45, v.friction), now);
+    const steady = 0.05 + 0.28 * Math.max(0.55, v.friction);
+    ng.gain.setValueAtTime(steady + 0.36 * Math.max(0.55, v.friction), now);
     ng.gain.exponentialRampToValueAtTime(Math.max(0.001, steady), now + 0.12);
     noiseSrc.connect(nbp);
     nbp.connect(ng);
@@ -155,6 +155,21 @@ export class BowedStringEngine implements InstrumentEngine {
     vib.gain.linearRampToValueAtTime(depth, now + 0.95);
     lfo.connect(vib);
     for (const o of oscs) vib.connect(o.detune);
+
+    // Horsehair stick-slip bow roughness (breaks sterile synth-pad smoothness)
+    const bowMod = ctx.createBufferSource();
+    bowMod.buffer = this.slow;
+    bowMod.loop = true;
+    const bowBp = ctx.createBiquadFilter();
+    bowBp.type = 'bandpass';
+    bowBp.frequency.value = 26;
+    bowBp.Q.value = 1.2;
+    const bowModGain = ctx.createGain();
+    bowModGain.gain.value = 0.14 + 0.18 * Math.max(0.4, v.friction);
+    bowMod.connect(bowBp);
+    bowBp.connect(bowModGain);
+    bowModGain.connect(mix.gain);
+    bowMod.start(now);
 
     env.connect(this.out);
     for (const o of oscs) o.start(now);
@@ -192,11 +207,12 @@ export class BowedStringEngine implements InstrumentEngine {
         noiseSrc.stop(stopAt);
         wander.stop(stopAt);
         lfo.stop(stopAt);
+        bowMod.stop(stopAt);
         extra.forEach((n) => {
           if (n instanceof OscillatorNode) n.stop(stopAt);
         });
         oscs[0].onended = () => {
-          [...oscs, noiseSrc, wander, wlp, wgain, lfo, mix, lp, env, ng, nbp, vib, ...extra].forEach((n) => {
+          [...oscs, noiseSrc, wander, wlp, wgain, bowMod, bowBp, bowModGain, lfo, mix, lp, env, ng, nbp, vib, ...extra].forEach((n) => {
             try {
               n.disconnect();
             } catch {

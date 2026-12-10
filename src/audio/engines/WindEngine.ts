@@ -133,7 +133,7 @@ export class WindEngine implements InstrumentEngine {
     abp.Q.value = 0.55;
     const ag = ctx.createGain();
     ag.gain.setValueAtTime(0.0001, now);
-    ag.gain.linearRampToValueAtTime(0.95 * Math.max(0.55, v.breathiness), now + 0.10);
+    ag.gain.linearRampToValueAtTime(1.15 * Math.max(0.6, v.breathiness), now + 0.045);
     ag.gain.linearRampToValueAtTime(0.48 * Math.max(0.55, v.breathiness), now + 0.5);
     air.connect(abp);
     abp.connect(ag);

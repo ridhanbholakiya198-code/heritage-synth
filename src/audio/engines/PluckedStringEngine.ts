@@ -163,12 +163,12 @@ export class PluckedStringEngine implements InstrumentEngine {
       bloomIn = ctx.createGain();
       const bp = ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.value = clamp(c.freq * (4.5 - 1.2 * v.jawari), 550, 1800);
+      bp.frequency.value = clamp(c.freq * (3.2 - 0.8 * v.jawari), 450, 1250);
       bp.Q.value = 0.9;
       const shaper = ctx.createWaveShaper();
       shaper.curve = makeBuzzCurve(0.3 + 0.6 * v.jawari);
       const bloom = ctx.createGain();
-      const amount = (0.08 + 0.25 * v.jawari) * c.velocity;
+      const amount = (0.04 + 0.14 * Math.min(0.55, v.jawari)) * c.velocity;
       bloom.gain.setValueAtTime(0.0001, now);
       bloom.gain.linearRampToValueAtTime(amount, now + 0.22);
       bloom.gain.exponentialRampToValueAtTime(amount * 0.2, now + 0.22 + t60 * 0.5);
@@ -180,7 +180,7 @@ export class PluckedStringEngine implements InstrumentEngine {
       window.setTimeout(() => bloomNodes.forEach((n) => n.disconnect()), (t60 * 1.2 + 1) * 1000);
     }
 
-    const main = this.play(c.freq, t60, pluckPos, 0.56 * c.velocity, now, 0, bloomIn);
+    const main = this.play(c.freq, t60, pluckPos, 0.44 * c.velocity, now, 0, bloomIn);
 
     // Warm hollow-body fundamental support (gives gourd/wood weight instead of thin synth pluck)
     const bodyOsc = this.ctx.createOscillator();
@@ -252,14 +252,14 @@ export class PluckedStringEngine implements InstrumentEngine {
       for (const ratio of [1, 1.5, 2]) {
         const sf = base * ratio;
         if (Math.abs(sf - c.freq) / c.freq < 0.01 || sf > 3000) continue;
-        this.play(sf, t60 * 1.5, 0.3, 0.085 * symp * c.velocity, now + 0.015, 0.14);
+        this.play(sf, t60 * 1.5, 0.3, 0.045 * symp * c.velocity, now + 0.015, 0.14);
       }
     }
 
     return {
       update: (u: VoiceUpdate) => {
         if (u.freq && u.freq > 0) {
-          main.detune.setTargetAtTime(1200 * Math.log2(u.freq / c.freq), this.ctx.currentTime, 0.04);
+          main.detune.setTargetAtTime(clamp(1200 * Math.log2(u.freq / c.freq), -1200, 1200), this.ctx.currentTime, 0.055);
         }
       },
       release: () => {
